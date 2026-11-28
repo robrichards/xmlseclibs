@@ -387,14 +387,24 @@ class XMLSecurityDSig
     }
 
     /**
+     * Selects a Signature element for the verification calls that follow.
+     *
+     * Every call starts a new selection. The previously selected Signature,
+     * its canonicalized SignedInfo, the XPath context and the nodes recorded
+     * by validateReference() are cleared first, so a call that returns null
+     * or throws leaves nothing from an earlier selection behind. verify()
+     * canonicalizes SignedInfo for the current selection when
+     * canonicalizeSignedInfo() has not been called since this method ran.
+     *
      * @param DOMNode $objDoc
      * @param int $pos
      * @return DOMElement|null
      */
     public function locateSignature($objDoc, $pos=0)
     {
-        /* Drop any XPath context bound to a previous document. */
-        $this->resetXPathObj();
+        /* Drop the state of any previous selection, including its XPath context. */
+        $this->resetVerificationState();
+        $this->sigNode = null;
 
         if ($objDoc instanceof DOMDocument) {
             $doc = $objDoc;
@@ -1557,6 +1567,10 @@ class XMLSecurityDSig
             $decoded = base64_decode($sigValue, true);
             if ($decoded === false) {
                 throw new Exception('SignatureValue is not valid Base64');
+            }
+            /* SignedInfo is canonicalized for the current selection when it is not cached. */
+            if ($this->signedInfo === null && $this->canonicalizeSignedInfo() === null) {
+                throw new Exception('Cannot canonicalize SignedInfo');
             }
             $result = $objKey->verifySignature($this->signedInfo, $decoded);
             if ($result !== 0 && $result !== 1) {
