@@ -290,10 +290,11 @@ Compatibility:
 
 Notes:
 - Added SECURITY.md with supported versions and reporting instructions.
-- The README verifyDocument() example shows how to select the expected
-  application element from a returned node that still contains the
-  Signature element and its descendants. The 3.1 to 4.0 upgrade notes
-  record this return value.
+- The README verifyDocument() example shows how to check the expected
+  element's name, namespace, and protocol-defined position, and how to
+  read only the selected application children from a returned node that
+  still contains the Signature element and its descendants. The 3.1 to
+  4.0 upgrade notes record this return value.
 
 14, Nov 2026, 4.0.2
 Bug Fixes:

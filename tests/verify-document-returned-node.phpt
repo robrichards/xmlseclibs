@@ -49,6 +49,7 @@ try {
 $node = $validatedNodes['r1'] ?? reset($validatedNodes);
 echo "RETURNED: ".$node->localName."\n";
 echo "NAMESPACE: ".$node->namespaceURI."\n";
+echo "POSITION: ".(($node === $doc->documentElement) ? 'document-element' : 'other')."\n";
 
 $signatures = $node->getElementsByTagNameNS(XMLSecurityDSig::XMLDSIGNS, 'Signature');
 echo "SIGNATURE: ".$signatures->length."\n";
@@ -56,7 +57,8 @@ echo "SIGNATURE: ".$signatures->length."\n";
 $selected = array();
 if ($node instanceof DOMElement
     && $node->localName === 'Response'
-    && $node->namespaceURI === 'urn:example:app') {
+    && $node->namespaceURI === 'urn:example:app'
+    && $node === $doc->documentElement) {
     foreach ($node->childNodes as $child) {
         if ($child instanceof DOMElement
             && $child->localName === 'Assertion'
@@ -72,6 +74,7 @@ echo "SELECTED_TEXT: ".(isset($selected[0]) ? $selected[0]->textContent : '')."\
 VERIFY: OK
 RETURNED: Response
 NAMESPACE: urn:example:app
+POSITION: document-element
 SIGNATURE: 1
 SELECTED: 1
 SELECTED_TEXT: ok

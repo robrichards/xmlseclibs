@@ -178,7 +178,7 @@ These items landed in 4.0 and still apply. Items introduced in 5.0 are listed in
 - **References fail closed**: unresolved, external, or duplicate-Id URIs throw; same-document only
 - **Unknown CanonicalizationMethod rejected**
 - **HMAC verify returns `1`/`0`** — always check `=== 1`
-- **Returned nodes keep the Signature element**. A successful `verifyDocument()` or `validateReference()` returns each reference target. For an enveloped signature, that node still contains the `Signature` element and its descendants. In 3.1.x the Signature was removed from the caller's document during verification. Select the expected application element by name or namespace and work only with that element and its own children.
+- **Returned nodes keep the Signature element**. A successful `verifyDocument()` returns each reference target. `validateReference()` returns true on success, and low-level callers retrieve the targets through `getValidatedNodes()`. For an enveloped signature, that node still contains the `Signature` element and its descendants. In 3.1.x the Signature was removed from the caller's document during verification. Check the expected element's name, namespace, and protocol-defined position, and read only the selected application children.
 
 ### Encryption / decryption
 - **RSA-1.5 key transport denied by default**. Opt in: `$enc->allowRSA15KeyTransport = true` or `enableLegacyMode()`
@@ -226,13 +226,14 @@ try {
 
     // Each returned node is the reference target. For an enveloped
     // signature, that node still contains the Signature element and
-    // its descendants (KeyInfo, Object, and so on). Select the
-    // expected application element by name or namespace and work
-    // only with that element and its own children.
+    // its descendants (KeyInfo, Object, and so on). Check the
+    // expected element's name, namespace, and protocol-defined
+    // position, then read only the selected application children.
     foreach ($validatedNodes as $node) {
         if (! $node instanceof DOMElement
             || $node->localName !== 'Response'
-            || $node->namespaceURI !== 'urn:example:app') {
+            || $node->namespaceURI !== 'urn:example:app'
+            || $node !== $doc->documentElement) {
             throw new Exception('Unexpected signed element');
         }
 
@@ -244,8 +245,12 @@ try {
                 $assertions[] = $child;
             }
         }
-        // Use $node and $assertions only. The Signature element is a
-        // sibling of those children and is not selected here.
+        // Read only the selected application children. Do not read
+        // $node->textContent or search descendants of $node; those
+        // also walk the Signature subtree.
+        foreach ($assertions as $assertion) {
+            $value = $assertion->textContent;
+        }
     }
 } catch (Exception $e) {
     // Verification failed - reject the message.
