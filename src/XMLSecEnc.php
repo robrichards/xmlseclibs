@@ -425,26 +425,23 @@ class XMLSecEnc
         $curRawNode = $this->rawNode;
         $curType = $this->type;
         $curEncDoc = $this->encdoc;
-        foreach ($this->references AS $name => $reference) {
-            if (! $reference["encnode"] instanceof DOMDocument) {
-                throw new Exception('Encryption template has not been initialized');
-            }
-            $this->encdoc = $reference["encnode"];
-            $this->rawNode = $reference["node"];
-            $this->type = $reference["type"];
-            try {
+        try {
+            foreach ($this->references AS $name => $reference) {
+                if (! $reference["encnode"] instanceof DOMDocument) {
+                    throw new Exception('Encryption template has not been initialized');
+                }
+                $this->encdoc = $reference["encnode"];
+                $this->rawNode = $reference["node"];
+                $this->type = $reference["type"];
                 $encNode = $this->encryptNode($objKey);
                 $this->references[$name]["encnode"] = $encNode;
-            } catch (Exception $e) {
-                $this->encdoc = $curEncDoc;
-                $this->rawNode = $curRawNode;
-                $this->type = $curType;
-                throw $e;
             }
+        } finally {
+            /* Restore the previous template, node and type however the loop ends. */
+            $this->encdoc = $curEncDoc;
+            $this->rawNode = $curRawNode;
+            $this->type = $curType;
         }
-        $this->encdoc = $curEncDoc;
-        $this->rawNode = $curRawNode;
-        $this->type = $curType;
     }
 
     /**
