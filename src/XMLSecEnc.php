@@ -288,6 +288,7 @@ class XMLSecEnc
         if (! $objKey instanceof XMLSecurityKey) {
             throw new Exception('Invalid Key');
         }
+        KeyTransportAlgorithms::assertEncryptionAlgorithm($objKey);
         if ($this->encdoc === null) {
             throw new Exception('Encryption template has not been initialized');
         }
@@ -412,26 +413,35 @@ class XMLSecEnc
      */
     public function encryptReferences($objKey)
     {
+        if (count($this->references) === 0) {
+            return;
+        }
+        if (! $objKey instanceof XMLSecurityKey) {
+            throw new Exception('Invalid Key');
+        }
+        /* Reject a non-encryption key before any reference template is selected. */
+        KeyTransportAlgorithms::assertEncryptionAlgorithm($objKey);
+
         $curRawNode = $this->rawNode;
         $curType = $this->type;
-        foreach ($this->references AS $name => $reference) {
-            if (! $reference["encnode"] instanceof DOMDocument) {
-                throw new Exception('Encryption template has not been initialized');
-            }
-            $this->encdoc = $reference["encnode"];
-            $this->rawNode = $reference["node"];
-            $this->type = $reference["type"];
-            try {
+        $curEncDoc = $this->encdoc;
+        try {
+            foreach ($this->references AS $name => $reference) {
+                if (! $reference["encnode"] instanceof DOMDocument) {
+                    throw new Exception('Encryption template has not been initialized');
+                }
+                $this->encdoc = $reference["encnode"];
+                $this->rawNode = $reference["node"];
+                $this->type = $reference["type"];
                 $encNode = $this->encryptNode($objKey);
                 $this->references[$name]["encnode"] = $encNode;
-            } catch (Exception $e) {
-                $this->rawNode = $curRawNode;
-                $this->type = $curType;
-                throw $e;
             }
+        } finally {
+            /* Restore the previous template, node and type however the loop ends. */
+            $this->encdoc = $curEncDoc;
+            $this->rawNode = $curRawNode;
+            $this->type = $curType;
         }
-        $this->rawNode = $curRawNode;
-        $this->type = $curType;
     }
 
     /**
@@ -900,7 +910,17 @@ class XMLSecEnc
         if (! is_string($rawKey->key)) {
             throw new Exception('Key is missing data to perform the encryption');
         }
-        $encryptedKey = $srcKey->encryptData($rawKey->key);
+        /*
+         * Wrap the bytes the data cipher uses. A symmetric key longer than its
+         * algorithm size is truncated at use, so the receiver must be given
+         * that same prefix.
+         */
+        $keyBytes = $rawKey->key;
+        $keySize = $rawKey->isSymmetricCipher() ? $rawKey->getSymmetricKeySize() : null;
+        if ($keySize !== null && strlen($keyBytes) > $keySize) {
+            $keyBytes = substr($keyBytes, 0, $keySize);
+        }
+        $encryptedKey = $srcKey->encryptData($keyBytes);
         if (! is_string($encryptedKey)) {
             throw new Exception('Failure encrypting Data');
         }
