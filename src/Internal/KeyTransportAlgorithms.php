@@ -66,6 +66,28 @@ final class KeyTransportAlgorithms
     }
 
     /**
+     * Reject a key that cannot encrypt data: only symmetric ciphers and the
+     * key transport algorithms are accepted.
+     *
+     * @param XMLSecurityKey $objKey
+     * @return void
+     * @throws Exception
+     */
+    public static function assertEncryptionAlgorithm(XMLSecurityKey $objKey): void
+    {
+        if ($objKey->isSymmetricCipher()) {
+            return;
+        }
+        $algorithm = $objKey->getAlgorithm();
+        if (! is_string($algorithm) || ! in_array($algorithm, self::ALGORITHMS, true)) {
+            throw new Exception(
+                'Key algorithm is not supported for encryption: \''
+                . (is_string($algorithm) ? $algorithm : '') . '\''
+            );
+        }
+    }
+
+    /**
      * @param XMLSecurityKey $objKey
      * @return void
      * @throws Exception

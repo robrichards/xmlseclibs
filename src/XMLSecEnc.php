@@ -288,6 +288,7 @@ class XMLSecEnc
         if (! $objKey instanceof XMLSecurityKey) {
             throw new Exception('Invalid Key');
         }
+        KeyTransportAlgorithms::assertEncryptionAlgorithm($objKey);
         if ($this->encdoc === null) {
             throw new Exception('Encryption template has not been initialized');
         }

@@ -50,6 +50,11 @@ Bug Fixes:
   example 48 bytes for AES-256) previously had every byte wrapped, and the
   receiver could not decrypt with RSA-1.5 key transport. Keys of exactly
   the algorithm size are wrapped as before. The loaded key is not changed.
+- XMLSecEnc::encryptNode() and encryptReferences() throw "Key algorithm is
+  not supported for encryption" when given a key whose algorithm is neither
+  a symmetric cipher nor RSA-1.5, RSA-OAEP or RSA-OAEP-MGF1P (for example an
+  RSA-SHA256 or ECDSA key). Previously the EncryptedData was written with
+  that algorithm URI. The document is left unchanged.
 - A failed verifyDocument(), validateReference(), or verify() leaves
   getValidatedNodes() with no nodes, including when the failure is not
   an Exception. Nodes recorded for an earlier reference are cleared when
