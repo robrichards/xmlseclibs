@@ -41,7 +41,7 @@ xmlseclibs requires PHP version 8.3 or greater and phpseclib 3.0.58 or later. Op
 
 This release requires PHP 8.3 or later (4.0.x required PHP 8.0 or later) and phpseclib 3.0.58 or later (4.0.2 required 3.0.57 or later).
 
-- The algorithm allowlists are always arrays and default to `DEFAULT_*` for `verify()`, `validateReference()`, and decryption, not only for `verifyDocument()`. In 4.0.x, a null algorithm allowlist skipped the corresponding list check during low-level signature verification, digest validation, or decryption. RSA-1.5 key transport still required its separate opt-in. `verifyDocument()` used the default signature and digest lists when either was null. In 5.0, assigning or passing `null` throws a `TypeError`. SHA-1 signatures and AES-CBC or TripleDES-CBC data decryption need `enableLegacyMode()` or entries on the corresponding list. See [Migrating null algorithm allowlists](#migrating-null-algorithm-allowlists).
+- The algorithm allowlists are always arrays and default to `DEFAULT_*` for `verify()`, `validateReference()`, and decryption, not only for `verifyDocument()`. In 4.0.x, a null algorithm allowlist skipped the corresponding list check during low-level signature verification, digest validation, or decryption. RSA-1.5 key transport still required its separate opt-in. In 4.0.x, `verifyDocument()` used the corresponding default for each allowlist set to null. In 5.0, assigning or passing `null` throws a `TypeError`. SHA-1 signatures and AES-CBC or TripleDES-CBC data decryption need `enableLegacyMode()` or entries on the corresponding list. See [Migrating null algorithm allowlists](#migrating-null-algorithm-allowlists).
 - `verify()` and `verifySignature()` return only `1` or `0`; a processing error throws instead of returning `-1`. See [Migrating verify() error handling](#migrating-verify-error-handling). The same return values and exception behavior apply in legacy mode.
 - Removed methods: `XMLSecurityDSig::generate_GUID()` (use `generateGUID()`) and `XMLSecurityKey::getAlgorith()` (use `getAlgorithm()`). `XMLSecurityDSig::appendCert()` was an empty stub: remove the call, or use `add509Cert()` if you intended to add a certificate.
 - Signing requires a signature key type (for example, `XMLSecurityKey::RSA_SHA256` or `XMLSecurityKey::ECDSA_SHA256`), not an encryption or key-transport type such as `RSA_1_5` or `RSA_OAEP`. `signData()` and `XMLSecurityDSig::sign()` throw for this misuse, before emitting a SignatureMethod. `XMLSecurityDSig::verify()` throws for a non-signature key type as well. `verifySignature()` returns `0` for those key types. This also applies in legacy mode. Encryption and key transport are unchanged.
@@ -167,7 +167,7 @@ These items landed in 4.0 and still apply. Items introduced in 5.0 are listed in
 
 ### Platform
 - **PHP 8.0+ required** (was 5.4+)
-- **`phpseclib/phpseclib` 3.0.57 or later required**; `ext-openssl` is now optional
+- 4.0 introduced the phpseclib 3 dependency and made `ext-openssl` optional. As of 4.0.2, the minimum phpseclib version was 3.0.57.
 
 ### Signature verification
 - **DOCTYPE rejected by default** during verification (`locateSignature` / `verifyDocument`). Opt out: `$dsig->forbidDoctype = false` or `enableLegacyMode()`
