@@ -900,7 +900,17 @@ class XMLSecEnc
         if (! is_string($rawKey->key)) {
             throw new Exception('Key is missing data to perform the encryption');
         }
-        $encryptedKey = $srcKey->encryptData($rawKey->key);
+        /*
+         * Wrap the bytes the data cipher uses. A symmetric key longer than its
+         * algorithm size is truncated at use, so the receiver must be given
+         * that same prefix.
+         */
+        $keyBytes = $rawKey->key;
+        $keySize = $rawKey->isSymmetricCipher() ? $rawKey->getSymmetricKeySize() : null;
+        if ($keySize !== null && strlen($keyBytes) > $keySize) {
+            $keyBytes = substr($keyBytes, 0, $keySize);
+        }
+        $encryptedKey = $srcKey->encryptData($keyBytes);
         if (! is_string($encryptedKey)) {
             throw new Exception('Failure encrypting Data');
         }

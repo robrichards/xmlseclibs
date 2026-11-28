@@ -45,6 +45,11 @@ Bug Fixes:
   legacy mode as well.
 - Reference URIs are treated as same-document only when empty or
   beginning with # followed by a non-empty fragment.
+- XMLSecEnc::encryptKey() wraps the key bytes the data cipher uses. A
+  symmetric key loaded with more bytes than its algorithm needs (for
+  example 48 bytes for AES-256) previously had every byte wrapped, and the
+  receiver could not decrypt with RSA-1.5 key transport. Keys of exactly
+  the algorithm size are wrapped as before. The loaded key is not changed.
 - A failed verifyDocument(), validateReference(), or verify() leaves
   getValidatedNodes() with no nodes, including when the failure is not
   an Exception. Nodes recorded for an earlier reference are cleared when
