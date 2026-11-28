@@ -59,6 +59,16 @@ Bug Fixes:
   template. If a later call throws, the previous template, node and type
   are restored. An instance with no references is still a no-op, including
   when the key is not an encryption key.
+- locateSignature() starts a new selection. It clears the previously
+  selected Signature, the nodes from getValidatedNodes() and the
+  canonicalized SignedInfo, including when it returns null or throws.
+  Only a successful lookup selects the new signature. verifyDocument()
+  uses the same reset, including when it throws before a lookup (for
+  example when the supplied key is not a key object). verify() throws
+  when no signature is selected, and otherwise canonicalizes SignedInfo
+  for the current selection when canonicalizeSignedInfo() has not been
+  called since. Calling canonicalizeSignedInfo() first still works, in
+  legacy mode as well.
 - A failed verifyDocument(), validateReference(), or verify() leaves
   getValidatedNodes() with no nodes, including when the failure is not
   an Exception. Nodes recorded for an earlier reference are cleared when

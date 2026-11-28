@@ -387,14 +387,25 @@ class XMLSecurityDSig
     }
 
     /**
+     * Selects a Signature element for the verification calls that follow.
+     *
+     * Every call starts a new selection. The previously selected Signature,
+     * its canonicalized SignedInfo, the XPath context and the nodes recorded
+     * by validateReference() are cleared first, so a call that returns null
+     * or throws leaves nothing from an earlier selection behind. The new
+     * Signature is recorded only after the structural checks succeed. verify()
+     * canonicalizes SignedInfo for the current selection when
+     * canonicalizeSignedInfo() has not been called since this method ran.
+     *
      * @param DOMNode $objDoc
      * @param int $pos
      * @return DOMElement|null
      */
     public function locateSignature($objDoc, $pos=0)
     {
-        /* Drop any XPath context bound to a previous document. */
-        $this->resetXPathObj();
+        /* Drop the state of any previous selection, including its XPath context. */
+        $this->resetVerificationState();
+        $this->sigNode = null;
 
         if ($objDoc instanceof DOMDocument) {
             $doc = $objDoc;
@@ -418,12 +429,12 @@ class XMLSecurityDSig
                 $this->sigNode = null;
                 return null;
             }
-            $this->sigNode = $sigNode;
             $query = "./secdsig:SignedInfo";
-            $nodeset = $xpath->query($query, $this->sigNode, false);
+            $nodeset = $xpath->query($query, $sigNode, false);
             if ($nodeset !== false && $nodeset->length > 1) {
                 throw new Exception("Invalid structure - Too many SignedInfo elements found");
             }
+            $this->sigNode = $sigNode;
             return $this->sigNode;
         }
         return null;
@@ -1514,6 +1525,9 @@ class XMLSecurityDSig
     public function verify($objKey)
     {
         try {
+            if (! $this->sigNode instanceof DOMElement) {
+                throw new Exception('Cannot locate Signature Node');
+            }
             $doc = $this->sigNode->ownerDocument;
             $xpath = new DOMXPath($doc);
             $xpath->registerNamespace('secdsig', self::XMLDSIGNS);
@@ -1557,6 +1571,10 @@ class XMLSecurityDSig
             $decoded = base64_decode($sigValue, true);
             if ($decoded === false) {
                 throw new Exception('SignatureValue is not valid Base64');
+            }
+            /* SignedInfo is canonicalized for the current selection when it is not cached. */
+            if ($this->signedInfo === null && $this->canonicalizeSignedInfo() === null) {
+                throw new Exception('Cannot canonicalize SignedInfo');
             }
             $result = $objKey->verifySignature($this->signedInfo, $decoded);
             if ($result !== 0 && $result !== 1) {
@@ -1752,12 +1770,14 @@ class XMLSecurityDSig
     }
 
     /**
-     * Drop nodes and canonical data recorded by a previous verification.
+     * Drop the selected Signature, validated nodes and canonical data
+     * recorded by a previous verification or selection.
      */
     private function resetVerificationState()
     {
         $this->validatedNodes = null;
         $this->signedInfo = null;
+        $this->sigNode = null;
         $this->resetXPathObj();
     }
 
