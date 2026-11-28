@@ -825,8 +825,9 @@ class XMLSecurityDSig
     /**
      * Parse a Reference @URI as a same-document reference.
      *
-     * Only the empty URI and "#id" (non-empty fragment, no scheme/host/path/query)
-     * are accepted.
+     * Only the empty URI and a URI that starts with "#" and has a non-empty
+     * remainder are accepted. The remainder is the identifier and is compared
+     * exactly to an ID attribute value.
      *
      * @param string $uri
      * @return array{identifier: ?string} identifier is null for the empty URI
@@ -838,21 +839,11 @@ class XMLSecurityDSig
             return array('identifier' => null);
         }
 
-        $arUrl = parse_url($uri);
-        if ($arUrl === false
-            || ! empty($arUrl['scheme'])
-            || ! empty($arUrl['host'])
-            || ! empty($arUrl['path'])
-            || ! empty($arUrl['query'])
-            || ! empty($arUrl['user'])
-            || ! empty($arUrl['pass'])
-            || isset($arUrl['port'])
-            || ! array_key_exists('fragment', $arUrl)
-            || $arUrl['fragment'] === '') {
+        if ($uri[0] !== '#' || substr($uri, 1) === '') {
             throw new Exception('Reference URI must be a same-document reference');
         }
 
-        return array('identifier' => $arUrl['fragment']);
+        return array('identifier' => substr($uri, 1));
     }
 
     /**
