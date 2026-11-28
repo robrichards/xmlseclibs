@@ -5,7 +5,7 @@
 | Version | Supported | Notes |
 | ------- | --------- | ----- |
 | 5.0.x   | Yes, once released | Development is on `master`. |
-| 4.0.x   | Yes | Current released line. |
+| 4.0.x   | No | |
 | 3.1.x   | Yes | Still receives fixes. The duration of this support will be announced. |
 | < 3.1   | No | |
 
