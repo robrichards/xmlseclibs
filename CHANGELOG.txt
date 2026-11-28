@@ -1,6 +1,6 @@
 xmlseclibs.php
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
-XX, Nov 2026, 4.1.0
+XX, Dec 2026, 5.0.0 (unreleased)
 Bug Fixes:
 - addReference() and addReferenceList() digest a reference without
   comments, matching verification. xmlseclibs resolves an omitted URI as
@@ -287,6 +287,9 @@ Compatibility:
 - composer.json declares ext-dom and ext-libxml, and xmlseclibs.php finds the
   Composer autoloader when the package is installed as a dependency. Including
   xmlseclibs.php directly keeps working.
+
+Notes:
+- Added SECURITY.md with supported versions and reporting instructions.
 
 14, Nov 2026, 4.0.2
 Bug Fixes:

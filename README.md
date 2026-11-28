@@ -5,12 +5,14 @@ xmlseclibs is a library written in PHP for working with XML Encryption and Signa
 The author of xmlseclibs is Rob Richards.
 
 # Branches
-Master is currently the only actively maintained branch.
-* master: requires PHP version 8.3+
+* master: 5.0.x (unreleased, planned December 2026); requires PHP version 8.3+
+* 4.0: requires PHP version 8.0+
 * 3.1: Added AES-GCM support requiring 7.1+
 * 3.0: Removes mcrypt usage requiring 5.4+ (5.6.24+ recommended for security reasons)
 * 2.0: Contains namespace support requiring 5.3+
 * 1.4: Contains auto-loader support while also maintaining backwards compatiblity with the older 1.3 version using the xmlseclibs.php file. Supports PHP 5.2+
+
+See [SECURITY.md](SECURITY.md) for supported versions and reporting instructions.
 
 # Requirements
 
@@ -35,7 +37,7 @@ xmlseclibs requires PHP version 8.3 or greater and phpseclib 3.0.58 or later. Op
 
 * **Legacy interoperability (temporary):** if you must accept documents/peers that rely on pre-4.0 behaviour, call `$objDSig->enableLegacyMode()` and/or `$objenc->enableLegacyMode()` once after construction. That restores the interoperability settings in one place (DOCTYPE allowed on verify, XPath transforms allowed on the low-level verify path with at most one per reference, SHA-1 signature and digest algorithms accepted on verify, RSA-1.5 key transport allowed, AES-CBC and TripleDES-CBC data decryption allowed). It does **not** change the transforms `verifyDocument()` accepts, SignatureMethod/key binding, uniform decryption errors, or DOCTYPE rejection in *decrypted* XML. Prefer migrating peers and removing the call.
 
-## Unreleased compatibility note
+## 5.0.0 compatibility note
 
 This release requires PHP 8.3 or later (4.0 required PHP 8.0 or later) and phpseclib 3.0.58 or later (4.0.2 required 3.0.57 or later).
 
@@ -148,18 +150,18 @@ try {
 
 After a `0` result or an exception, `getValidatedNodes()` returns `null`, including when the same object had previously succeeded. The same verification return values and exception behavior apply in legacy mode.
 
-## Breaking changes (3.1 → 4.0)
+## Breaking changes (3.1 → 5.0)
 
 ### Platform
-- **PHP 8.3+ required as of 4.1** (4.0 required 8.0+; was 5.4+ before that)
-- **`phpseclib/phpseclib` 3.0.57 or later required as of 4.0.2; 3.0.58 or later as of 4.1**; `ext-openssl` is now optional
+- **PHP 8.3+ required as of 5.0** (4.0 required 8.0+; was 5.4+ before that)
+- **`phpseclib/phpseclib` 3.0.57 or later required as of 4.0.2; 3.0.58 or later as of 5.0**; `ext-openssl` is now optional
 
 ### Signature verification
 - **DOCTYPE rejected by default** during verification (`locateSignature` / `verifyDocument`). Opt out: `$dsig->forbidDoctype = false` or `enableLegacyMode()`
 - **XPath Filtering Transforms rejected by default** on the low-level verify path. Opt in: `$dsig->allowXPathTransforms = true` or `enableLegacyMode()`. `verifyDocument()` rejects XPath and any transform other than canonicalization or enveloped-signature, including in legacy mode. Only one XPath transform per reference is supported when signing or verifying
 - **XPath limits**: `$maxXPathTransforms` is effectively capped at 1 (a lower value is still honored). `$maxXPathNamespaces` defaults to 20 and is raised by `enableLegacyMode()`
 - **Algorithm allowlists are always arrays**: `allowedSignatureAlgorithms`, `allowedDigestAlgorithms`, `allowedKeyAlgorithms` and `allowedDataAlgorithms` (and the matching arguments of `staticLocateKeyInfo()` / `fromEncryptedKeyElement()`) no longer accept `null`; it throws a `TypeError`. An empty array allows no algorithm. See [Migrating null algorithm allowlists](#migrating-null-algorithm-allowlists) for how to replace a previous `null` assignment, including `verifyDocument()`, low-level verification, decryption, `enableLegacyMode()` and subclasses
-- **SHA-2 SignatureMethod/DigestMethod algorithms by default** (since 4.1): `allowedSignatureAlgorithms` / `allowedDigestAlgorithms` default to `XMLSecurityDSig::DEFAULT_SIGNATURE_ALGORITHMS` / `DEFAULT_DIGEST_ALGORITHMS` for `verify()`, `validateReference()` and `verifyDocument()`. SHA-1 (rsa-sha1, hmac-sha1, sha1 digest): `enableLegacyMode()` or add them to the lists. DSA signatures are not supported. RIPEMD-160 digests: add to the list. The lists are always arrays (null throws a `TypeError`, an empty array allows nothing) and are applied identically by `verify()`, `validateReference()` and `verifyDocument()`. Reserve `SUPPORTED_*` for a deliberate full list; see [Migrating null algorithm allowlists](#migrating-null-algorithm-allowlists). Signing unchanged
+- **SHA-2 SignatureMethod/DigestMethod algorithms by default** (since 5.0): `allowedSignatureAlgorithms` / `allowedDigestAlgorithms` default to `XMLSecurityDSig::DEFAULT_SIGNATURE_ALGORITHMS` / `DEFAULT_DIGEST_ALGORITHMS` for `verify()`, `validateReference()` and `verifyDocument()`. SHA-1 (rsa-sha1, hmac-sha1, sha1 digest): `enableLegacyMode()` or add them to the lists. DSA signatures are not supported. RIPEMD-160 digests: add to the list. The lists are always arrays (null throws a `TypeError`, an empty array allows nothing) and are applied identically by `verify()`, `validateReference()` and `verifyDocument()`. Reserve `SUPPORTED_*` for a deliberate full list; see [Migrating null algorithm allowlists](#migrating-null-algorithm-allowlists). Signing unchanged
 - **`verify()` always requires SignatureMethod === key algorithm**; mismatch throws (not restored by legacy mode)
 - **HMAC keys cannot be loaded from certificates or asymmetric keys**
 - **References fail closed**: unresolved, external, or duplicate-Id URIs throw; same-document only
@@ -167,10 +169,10 @@ After a `0` result or an exception, `getValidatedNodes()` returns `null`, includ
 - **`verify()` and `verifySignature()` return only `1` or `0`**; a processing error throws instead of returning `-1` (see [Migrating verify() error handling](#migrating-verify-error-handling)). Keep checking `=== 1`
 
 ### Encryption / decryption
-- **Key transport restricted to RSA-OAEP by default** (`allowedKeyAlgorithms = XMLSecEnc::DEFAULT_KEY_ALGORITHMS`, since 4.1). Widen the list explicitly (`XMLSecEnc::SUPPORTED_KEY_ALGORITHMS` lists every supported algorithm)
+- **Key transport restricted to RSA-OAEP by default** (`allowedKeyAlgorithms = XMLSecEnc::DEFAULT_KEY_ALGORITHMS`, since 5.0). Widen the list explicitly (`XMLSecEnc::SUPPORTED_KEY_ALGORITHMS` lists every supported algorithm)
 - **EncryptedKey must use RSA key transport** (RSA-1.5, RSA-OAEP, RSA-OAEP-MGF1P), independent of `allowedKeyAlgorithms`. `encryptKey()` rejects any other wrapping key before changing the document. AES/3DES `loadKey()` refuses certificates and PEM/DER key material and leaves the previous key in place. A symmetric key shorter than the algorithm requires is rejected (AES-128: 16 bytes, AES-192: 24, AES-256: 32, TripleDES: 24, CBC and GCM); longer keys are truncated to that length
 - **RSA-1.5 key transport denied by default**. Opt in: `$enc->allowRSA15KeyTransport = true` and `$enc->allowedKeyAlgorithms[] = XMLSecurityKey::RSA_1_5`, or `enableLegacyMode()`
-- **Symmetric data decryption restricted to AES-GCM by default** (`allowedDataAlgorithms = XMLSecEnc::DEFAULT_DATA_ALGORITHMS`, since 4.1). This allowlist applies to an EncryptedData whose EncryptionMethod is AES or 3DES. An EncryptedData encrypted directly with an RSA key-transport algorithm is governed by `allowedKeyAlgorithms` and `allowRSA15KeyTransport`, not `allowedDataAlgorithms`. AES-CBC and TripleDES-CBC: `enableLegacyMode()` or add `LEGACY_DATA_ALGORITHMS`. The list is always an array (null throws a `TypeError`); `XMLSecEnc::SUPPORTED_DATA_ALGORITHMS` accepts every supported algorithm. `staticLocateKeyInfo()` and `XMLSecurityKey::fromEncryptedKeyElement()` accept `$allowedDataAlgorithms` and copy it onto the inner context; it does not affect decryption. Encryption of a caller-chosen algorithm is unchanged
+- **Symmetric data decryption restricted to AES-GCM by default** (`allowedDataAlgorithms = XMLSecEnc::DEFAULT_DATA_ALGORITHMS`, since 5.0). This allowlist applies to an EncryptedData whose EncryptionMethod is AES or 3DES. An EncryptedData encrypted directly with an RSA key-transport algorithm is governed by `allowedKeyAlgorithms` and `allowRSA15KeyTransport`, not `allowedDataAlgorithms`. AES-CBC and TripleDES-CBC: `enableLegacyMode()` or add `LEGACY_DATA_ALGORITHMS`. The list is always an array (null throws a `TypeError`); `XMLSecEnc::SUPPORTED_DATA_ALGORITHMS` accepts every supported algorithm. `staticLocateKeyInfo()` and `XMLSecurityKey::fromEncryptedKeyElement()` accept `$allowedDataAlgorithms` and copy it onto the inner context; it does not affect decryption. Encryption of a caller-chosen algorithm is unchanged
 - **Single decrypt error message**: `Failure decrypting Data` (do not branch on exception text). A symmetric key shorter than the algorithm requires uses that same message on decryption; encryption names the short key
 - **DOCTYPE rejected in decrypted XML** (not restored by legacy mode)
 - **EncryptedKey/RetrievalMethod depth capped**
