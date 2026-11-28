@@ -1697,6 +1697,13 @@ class XMLSecurityDSig
      *    every Reference digest validated. The set of validated nodes is
      *    returned so callers never have to re-query the document (which would
      *    reintroduce XML Signature Wrapping).
+     *  - Each returned node is the reference target. For an enveloped
+     *    signature, that node still contains the Signature element and its
+     *    descendants (KeyInfo, Object, and so on). Check the expected
+     *    element's name, namespace, and protocol-defined position, and
+     *    read only the selected application children. Reading the target's
+     *    textContent or searching its descendants also walks the Signature
+     *    subtree.
      *  - Every Reference Transform must be a canonicalization algorithm this
      *    library supports (c14n, c14n with comments, exclusive c14n, or
      *    exclusive c14n with comments) or the enveloped-signature transform.
