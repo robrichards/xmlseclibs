@@ -55,6 +55,10 @@ Bug Fixes:
   a symmetric cipher nor RSA-1.5, RSA-OAEP or RSA-OAEP-MGF1P (for example an
   RSA-SHA256 or ECDSA key). Previously the EncryptedData was written with
   that algorithm URI. The document is left unchanged.
+- encryptReferences() checks the key before it switches to a reference
+  template. If a later call throws, the previous template, node and type
+  are restored. An instance with no references is still a no-op, including
+  when the key is not an encryption key.
 - A failed verifyDocument(), validateReference(), or verify() leaves
   getValidatedNodes() with no nodes, including when the failure is not
   an Exception. Nodes recorded for an earlier reference are cleared when

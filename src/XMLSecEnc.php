@@ -413,8 +413,18 @@ class XMLSecEnc
      */
     public function encryptReferences($objKey)
     {
+        if (count($this->references) === 0) {
+            return;
+        }
+        if (! $objKey instanceof XMLSecurityKey) {
+            throw new Exception('Invalid Key');
+        }
+        /* Reject a non-encryption key before any reference template is selected. */
+        KeyTransportAlgorithms::assertEncryptionAlgorithm($objKey);
+
         $curRawNode = $this->rawNode;
         $curType = $this->type;
+        $curEncDoc = $this->encdoc;
         foreach ($this->references AS $name => $reference) {
             if (! $reference["encnode"] instanceof DOMDocument) {
                 throw new Exception('Encryption template has not been initialized');
@@ -426,11 +436,13 @@ class XMLSecEnc
                 $encNode = $this->encryptNode($objKey);
                 $this->references[$name]["encnode"] = $encNode;
             } catch (Exception $e) {
+                $this->encdoc = $curEncDoc;
                 $this->rawNode = $curRawNode;
                 $this->type = $curType;
                 throw $e;
             }
         }
+        $this->encdoc = $curEncDoc;
         $this->rawNode = $curRawNode;
         $this->type = $curType;
     }
