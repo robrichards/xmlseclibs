@@ -22,7 +22,7 @@ xmlseclibs requires PHP version 8.3 or greater and phpseclib 3.0.58 or later. Op
 
 * Prefer the safe-by-default verifier `verifyDocument()` (see below). It requires a caller-supplied (pinned) key, never derives the key from the document's `KeyInfo`, enforces an algorithm allowlist for both the `SignatureMethod` and every `DigestMethod`, and only reports success when every reference validated. It checks the signature before reference lookup, reference canonicalization, or digest computation. It accepts only canonicalization and enveloped-signature transforms, and returns the validated nodes for you to operate on. A failed call leaves no validated nodes, including nodes from an earlier successful call on the same object.
 * If you use the low-level primitives directly, `$objDSig->verify($key)` and `$objKey->verifySignature($data, $signature)` have three outcomes: `1` (verified), `0` (the signature does not match) and an `Exception` (verification could not be completed, for example a `SignatureValue` that is not valid Base64, or a key that is missing or of the wrong type). They return only the integers `1` or `0`; there is no `-1`. Keep checking with a strict comparison (`$objDSig->verify($key) === 1`). To treat every failure as an ordinary rejection, catch the exception at your verification boundary. See [Migrating verify() error handling](#migrating-verify-error-handling).
-* After a successful `validateReference()`, `getValidatedNodes()` returns the reference target. That node may hold content outside the transformed data that was digested, so callers using XPath filtering must apply their own understanding of the transforms. Do not re-select assertions by Id from the whole document. A failed `validateReference()` or `verify()` leaves no validated nodes, including when an earlier reference in that call had already matched. A return of `1` from `verify()` leaves those nodes in place.
+* After a successful `validateReference()`, `getValidatedNodes()` returns the reference target. That node may hold content outside the transformed data that was digested, so callers using XPath filtering must apply their own understanding of the transforms. For an enveloped signature, the returned node still contains the Signature element and its descendants. Do not re-select assertions by Id from the whole document. A failed `validateReference()` or `verify()` leaves no validated nodes, including when an earlier reference in that call had already matched. A return of `1` from `verify()` leaves those nodes in place.
 * Read element values with `textContent` rather than `firstChild` or `nodeValue`. Comments are excluded from the digest of same-document references.
 * Do not trust a signing certificate from `KeyInfo` alone. Load and pin trusted keys yourself.
 * Signature verification (`verifyDocument()` as well as `verify()` / `validateReference()`) accepts by default only SHA-256/384/512 digests and RSA-SHA-256/384/512 (and RSA-PSS) and ECDSA-SHA-256/384/512 signatures (`$objDSig->allowedSignatureAlgorithms` / `$objDSig->allowedDigestAlgorithms` default to `XMLSecurityDSig::DEFAULT_SIGNATURE_ALGORITHMS` / `DEFAULT_DIGEST_ALGORITHMS`). To accept SHA-1 (rsa-sha1, hmac-sha1 and sha1 digests), call `$objDSig->enableLegacyMode()` or widen the lists explicitly, e.g. `$objDSig->allowedSignatureAlgorithms[] = XMLSecurityKey::RSA_SHA1;` and `$objDSig->allowedDigestAlgorithms[] = XMLSecurityDSig::SHA1;`. DSA signatures are not supported. Both lists are always arrays: null is rejected with a `TypeError`, and an empty array allows no algorithm. `verify()`, `validateReference()` and `verifyDocument()` apply the same lists. Reserve `XMLSecurityDSig::SUPPORTED_SIGNATURE_ALGORITHMS` / `SUPPORTED_DIGEST_ALGORITHMS` for callers that deliberately want every supported algorithm in that category. See [Migrating null algorithm allowlists](#migrating-null-algorithm-allowlists) if you previously assigned null. Signing is unaffected. ECDSA keys are limited to the P-256, P-384 and P-521 curves (`XMLSecurityKey::EC_CURVE_OIDS`); to accept another curve, add it explicitly to `$objKey->allowedECCurves`.
@@ -178,6 +178,7 @@ These items landed in 4.0 and still apply. Items introduced in 5.0 are listed in
 - **References fail closed**: unresolved, external, or duplicate-Id URIs throw; same-document only
 - **Unknown CanonicalizationMethod rejected**
 - **HMAC verify returns `1`/`0`** — always check `=== 1`
+- **Returned nodes keep the Signature element**. A successful `verifyDocument()` or `validateReference()` returns each reference target. For an enveloped signature, that node still contains the `Signature` element and its descendants. In 3.1.x the Signature was removed from the caller's document during verification. Select the expected application element by name or namespace and work only with that element and its own children.
 
 ### Encryption / decryption
 - **RSA-1.5 key transport denied by default**. Opt in: `$enc->allowRSA15KeyTransport = true` or `enableLegacyMode()`
@@ -222,6 +223,30 @@ try {
     // Throws on any failure; returns the validated nodes on success.
     $validatedNodes = $objDSig->verifyDocument($objKey, $doc);
     // Operate ONLY on $validatedNodes from here on.
+
+    // Each returned node is the reference target. For an enveloped
+    // signature, that node still contains the Signature element and
+    // its descendants (KeyInfo, Object, and so on). Select the
+    // expected application element by name or namespace and work
+    // only with that element and its own children.
+    foreach ($validatedNodes as $node) {
+        if (! $node instanceof DOMElement
+            || $node->localName !== 'Response'
+            || $node->namespaceURI !== 'urn:example:app') {
+            throw new Exception('Unexpected signed element');
+        }
+
+        $assertions = array();
+        foreach ($node->childNodes as $child) {
+            if ($child instanceof DOMElement
+                && $child->localName === 'Assertion'
+                && $child->namespaceURI === 'urn:example:app') {
+                $assertions[] = $child;
+            }
+        }
+        // Use $node and $assertions only. The Signature element is a
+        // sibling of those children and is not selected here.
+    }
 } catch (Exception $e) {
     // Verification failed - reject the message.
 }
