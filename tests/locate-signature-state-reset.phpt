@@ -108,6 +108,38 @@ foreach (array(false, true) as $legacy) {
     echo "  A verify without canonicalizeSignedInfo=" . $v->verify(pubKey()) . "\n";
     $v->validateReference();
     echo "  A nodes=" . payloadOf($v->getValidatedNodes()) . "\n";
+
+    $v = newVerifier($legacy);
+    primeWithA($v, $docA);
+    try {
+        $v->verifyDocument('not-a-key', $docB);
+        echo "  invalid key: unexpected success\n";
+    } catch (Exception $e) {
+        echo "  invalid key: " . $e->getMessage() . "\n";
+    }
+    echo "  after invalid key: nodes=" . payloadOf($v->getValidatedNodes()) . " sigNode=" . var_export($v->sigNode, true) . "\n";
+    try {
+        $r = $v->verify(pubKey());
+        echo "  subsequent verify=" . $r . "\n";
+    } catch (Throwable $e) {
+        echo "  subsequent verify threw\n";
+    }
+
+    $dup = new DOMDocument();
+    $dup->loadXML($docB->saveXML());
+    $dx = new DOMXPath($dup);
+    $dx->registerNamespace('d', XMLSecurityDSig::XMLDSIGNS);
+    $si = $dx->query('//d:SignedInfo')->item(0);
+    $si->parentNode->insertBefore($si->cloneNode(true), $si);
+    $v = newVerifier($legacy);
+    primeWithA($v, $docA);
+    try {
+        $v->locateSignature($dup);
+        echo "  duplicate SignedInfo: unexpected success\n";
+    } catch (Exception $e) {
+        echo "  duplicate SignedInfo: " . $e->getMessage() . "\n";
+    }
+    echo "  after duplicate SignedInfo: nodes=" . payloadOf($v->getValidatedNodes()) . " sigNode=" . var_export($v->sigNode, true) . "\n";
 }
 ?>
 --EXPECT--
@@ -131,6 +163,13 @@ NULL
   same selection again: nodes=null
   A verify without canonicalizeSignedInfo=1
   A nodes=A
+  A verify=1 nodes=A
+  invalid key: A trusted key must be supplied to verifyDocument()
+  after invalid key: nodes=null sigNode=NULL
+  subsequent verify threw
+  A verify=1 nodes=A
+  duplicate SignedInfo: Invalid structure - Too many SignedInfo elements found
+  after duplicate SignedInfo: nodes=null sigNode=NULL
 legacy
   A verify=1 nodes=A
   after locate(B): nodes=null
@@ -151,3 +190,10 @@ NULL
   same selection again: nodes=null
   A verify without canonicalizeSignedInfo=1
   A nodes=A
+  A verify=1 nodes=A
+  invalid key: A trusted key must be supplied to verifyDocument()
+  after invalid key: nodes=null sigNode=NULL
+  subsequent verify threw
+  A verify=1 nodes=A
+  duplicate SignedInfo: Invalid structure - Too many SignedInfo elements found
+  after duplicate SignedInfo: nodes=null sigNode=NULL
