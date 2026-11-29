@@ -118,6 +118,30 @@ foreach (array('static', 'instance') as $path) {
     $info = lookup($dom, null, $path, true);
     echo "legacy rsa-1_5 $path, no base key: expected=" . var_export($info->getExpectedSessionKeySize(), true) . "\n";
 }
+
+/*
+ * The same 64-byte provider, with a CipherValue that is not an RSA
+ * ciphertext and no private key loaded: the RSA-1.5 lookup is rejected from
+ * the data key size alone, and the RSA-OAEP lookup still returns the key.
+ * The lookups do not read the CipherValue.
+ */
+foreach (array('rsa-1_5' => XMLSecurityKey::RSA_1_5, 'rsa-oaep-mgf1p' => XMLSecurityKey::RSA_OAEP_MGF1P, 'rsa-oaep' => XMLSecurityKey::RSA_OAEP) as $name => $transport) {
+    foreach (array('random bytes' => base64_encode(random_bytes(256)), 'not base64' => '%%% not base64 %%%', 'empty' => '') as $cipherName => $cipherValue) {
+        foreach (array('static', 'instance') as $path) {
+            list($dom) = buildDocument($transport, false);
+            $x = new DOMXPath($dom);
+            $x->registerNamespace('xenc', XMLSecEnc::XMLENCNS);
+            $x->query('//xenc:EncryptedKey/xenc:CipherData/xenc:CipherValue')->item(0)->textContent = $cipherValue;
+            try {
+                $info = lookup($dom, new DataKey64(), $path, true);
+                echo "legacy $name $path, 64-byte provider, $cipherName CipherValue: returned " . $info->getAlgorithm()
+                    . ', expected=' . var_export($info->getExpectedSessionKeySize(), true) . "\n";
+            } catch (Exception $e) {
+                echo "legacy $name $path, 64-byte provider, $cipherName CipherValue: " . $e->getMessage() . "\n";
+            }
+        }
+    }
+}
 ?>
 --EXPECT--
 rsa-oaep-mgf1p static embedded, 64-byte provider: http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p, expected=NULL, data key unwrapped
@@ -174,3 +198,21 @@ legacy rsa-1_5 static, no base key: expected=32
 legacy rsa-1_5 instance, 64-byte provider: Expected session key size must be 16, 24 or 32 bytes
 legacy rsa-1_5 instance, aes128 key: expected=16
 legacy rsa-1_5 instance, no base key: expected=32
+legacy rsa-1_5 static, 64-byte provider, random bytes CipherValue: Expected session key size must be 16, 24 or 32 bytes
+legacy rsa-1_5 instance, 64-byte provider, random bytes CipherValue: Expected session key size must be 16, 24 or 32 bytes
+legacy rsa-1_5 static, 64-byte provider, not base64 CipherValue: Expected session key size must be 16, 24 or 32 bytes
+legacy rsa-1_5 instance, 64-byte provider, not base64 CipherValue: Expected session key size must be 16, 24 or 32 bytes
+legacy rsa-1_5 static, 64-byte provider, empty CipherValue: Expected session key size must be 16, 24 or 32 bytes
+legacy rsa-1_5 instance, 64-byte provider, empty CipherValue: Expected session key size must be 16, 24 or 32 bytes
+legacy rsa-oaep-mgf1p static, 64-byte provider, random bytes CipherValue: returned http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p, expected=NULL
+legacy rsa-oaep-mgf1p instance, 64-byte provider, random bytes CipherValue: returned http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p, expected=NULL
+legacy rsa-oaep-mgf1p static, 64-byte provider, not base64 CipherValue: returned http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p, expected=NULL
+legacy rsa-oaep-mgf1p instance, 64-byte provider, not base64 CipherValue: returned http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p, expected=NULL
+legacy rsa-oaep-mgf1p static, 64-byte provider, empty CipherValue: returned http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p, expected=NULL
+legacy rsa-oaep-mgf1p instance, 64-byte provider, empty CipherValue: returned http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p, expected=NULL
+legacy rsa-oaep static, 64-byte provider, random bytes CipherValue: returned http://www.w3.org/2009/xmlenc11#rsa-oaep, expected=NULL
+legacy rsa-oaep instance, 64-byte provider, random bytes CipherValue: returned http://www.w3.org/2009/xmlenc11#rsa-oaep, expected=NULL
+legacy rsa-oaep static, 64-byte provider, not base64 CipherValue: returned http://www.w3.org/2009/xmlenc11#rsa-oaep, expected=NULL
+legacy rsa-oaep instance, 64-byte provider, not base64 CipherValue: returned http://www.w3.org/2009/xmlenc11#rsa-oaep, expected=NULL
+legacy rsa-oaep static, 64-byte provider, empty CipherValue: returned http://www.w3.org/2009/xmlenc11#rsa-oaep, expected=NULL
+legacy rsa-oaep instance, 64-byte provider, empty CipherValue: returned http://www.w3.org/2009/xmlenc11#rsa-oaep, expected=NULL
