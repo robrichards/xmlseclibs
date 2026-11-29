@@ -1038,7 +1038,8 @@ class XMLSecEnc
 
     /**
      * Serialize the document element of a parsed standalone payload as UTF-8,
-     * without an XML declaration.
+     * without an XML declaration. The element is serialized from its own
+     * document, so its namespace declarations stay where they were written.
      *
      * @param DOMDocument $doc
      * @return string
@@ -1050,13 +1051,7 @@ class XMLSecEnc
         if ($root === null) {
             throw new Exception('Error parsing decrypted XML');
         }
-        $out = new DOMDocument('1.0', 'UTF-8');
-        $copy = $out->importNode($root, true);
-        if (! $copy instanceof DOMElement) {
-            throw new Exception('Error parsing decrypted XML');
-        }
-        $out->appendChild($copy);
-        $xml = $out->saveXML($copy);
+        $xml = $doc->saveXML($root);
         if (! is_string($xml)) {
             throw new Exception('Error parsing decrypted XML');
         }
