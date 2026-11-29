@@ -1439,6 +1439,27 @@ class XMLSecEnc
     }
 
     /**
+     * Give an EncryptedKey key the key size of the data algorithm it unwraps
+     * a key for, when the base key is a symmetric data key. Built-in RSA-1.5
+     * decryption uses it (see XMLSecurityKey::setExpectedSessionKeySize()).
+     *
+     * @param null|XMLSecurityKey $dataKey
+     * @param XMLSecurityKey $encryptedKey
+     * @return XMLSecurityKey
+     * @throws Exception
+     */
+    private static function withExpectedSessionKeySize($dataKey, XMLSecurityKey $encryptedKey)
+    {
+        if ($dataKey instanceof XMLSecurityKey && $dataKey->isSymmetricCipher()) {
+            $size = $dataKey->getSymmetricKeySize();
+            if ($size !== null) {
+                $encryptedKey->setExpectedSessionKeySize($size);
+            }
+        }
+        return $encryptedKey;
+    }
+
+    /**
      * @param null|XMLSecurityKey $objBaseKey
      * @param null|DOMNode $node
      * @param int $depth
@@ -1585,16 +1606,16 @@ class XMLSecEnc
                         throw new Exception("Multiple EncryptedKey elements with @Id='$id'.");
                     }
 
-                    return XMLSecurityKey::fromEncryptedKeyElement(
+                    return self::withExpectedSessionKeySize($objBaseKey, XMLSecurityKey::fromEncryptedKeyElement(
                         $matches[0], $depth + 1, $allowRSA15, $allowedKeyAlgorithms, $allowedDataAlgorithms
-                    );
+                    ));
                 case 'EncryptedKey':
                     if ($child->namespaceURI !== self::XMLENCNS) {
                         break;
                     }
-                    return XMLSecurityKey::fromEncryptedKeyElement(
+                    return self::withExpectedSessionKeySize($objBaseKey, XMLSecurityKey::fromEncryptedKeyElement(
                         $child, $depth + 1, $allowRSA15, $allowedKeyAlgorithms, $allowedDataAlgorithms
-                    );
+                    ));
                 case 'X509Data':
                     $x509certNodes = $child->getElementsByTagName('X509Certificate');
                     if ($x509certNodes->length > 0) {
