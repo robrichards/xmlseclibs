@@ -314,6 +314,30 @@ BREAKING CHANGES:
 - Remove XMLSecurityKey::getAlgorith(). Use XMLSecurityKey::getAlgorithm().
 - Remove the empty XMLSecurityDSig::appendCert() stub, deprecated in 4.0.0.
   Use XMLSecurityDSig::add509Cert().
+- The built-in XMLSecurityKey no longer decrypts an EncryptedData encrypted
+  directly with an RSA-1.5 key (no EncryptedKey), even with
+  allowRSA15KeyTransport and RSA-1.5 in allowedKeyAlgorithms, or with
+  enableLegacyMode(). This includes such documents produced by 3.1.x. Every
+  input that reaches the built-in direct RSA-1.5 decryption path gets the
+  same capability error (a message starting with
+  XMLSecurityKey::DIRECT_RSA15_DECRYPTION_UNSUPPORTED) before key loading
+  or RSA decryption. Malformed XML or a missing CipherValue can still fail
+  earlier. With RSA-1.5 not enabled, the existing RSA-1.5 policy exception
+  is unchanged. A provider override (a key subclass that overrides
+  decryptData() and decrypts by other means) can handle the operation
+  itself; an override that delegates to parent::decryptData() gets the same
+  capability error. RSA-1.5 EncryptedKey decryption and direct calls to
+  decryptData() are unchanged.
+- encryptNode() and encryptReferences() with an RSA-1.5 key (direct RSA-1.5
+  encryption of the content) require allowRSA15KeyTransport = true, which
+  enableLegacyMode() sets. Otherwise they throw an exception whose message
+  starts with XMLSecEnc::DIRECT_RSA15_ENCRYPTION_DISABLED before the template
+  or the document is changed. encryptReferences() with no references is
+  still a no-op. The opt-in is send-only compatibility for a peer that
+  requires it, such as 3.1.x: the built-in key cannot decrypt the result.
+  encryptKey() is unchanged. Senders should encrypt the XML content with
+  AES-GCM and wrap the AES key with RSA-OAEP in an EncryptedKey. See the
+  README section "EncryptedData encrypted directly with RSA-1.5".
 
 Compatibility:
 - omit_uri on a nested element now throws an Exception before a Reference

@@ -102,6 +102,16 @@ class XMLSecurityKey
     const DECRYPTION_FAILURE = 'Failure decrypting Data';
 
     /**
+     * Stable prefix of the exception the built-in decryptData() throws when
+     * XMLSecEnc::decryptNode() asks it to decrypt an EncryptedData encrypted
+     * directly with an RSA-1.5 key (no EncryptedKey). The built-in key
+     * implementation does not support that operation in any mode, including
+     * enableLegacyMode(). Decrypting an RSA-1.5 EncryptedKey is not affected.
+     */
+    const DIRECT_RSA15_DECRYPTION_UNSUPPORTED =
+        'Decrypting EncryptedData encrypted directly with RSA-1.5 is not supported by the built-in key implementation';
+
+    /**
      * Default allowlist of named curves for ECDSA keys (sign, verify and
      * ECKeyValue), as phpseclib curve name => OID. See $allowedECCurves.
      */
@@ -126,6 +136,13 @@ class XMLSecurityKey
      * }
      */
     private $cryptParams = array();
+
+    /**
+     * True only while decryptDirectEncryptedData() is dispatching to
+     * decryptData(). See decryptDirectEncryptedData().
+     * @var bool
+     */
+    private $directEncryptedDataContext = false;
 
     private const OAEP_DIGEST_ALGORITHMS = array(
         'http://www.w3.org/2000/09/xmldsig#sha1' => 'sha1',
@@ -1237,12 +1254,24 @@ class XMLSecurityKey
     /**
      * Decrypts the given data (string) using phpseclib.
      *
+     * Called through decryptDirectEncryptedData() with an RSA-1.5 key, this
+     * is the built-in direct RSA-1.5 decryption path: every input that
+     * reaches it gets the same capability error (a message starting with
+     * DIRECT_RSA15_DECRYPTION_UNSUPPORTED) before key loading or RSA
+     * decryption. Called directly, its behaviour is unchanged.
+     *
      * @param string $data
      * @return string|null
      * @throws Exception
      */
     public function decryptData($data)
     {
+        if ($this->directEncryptedDataContext && $this->getAlgorithm() === self::RSA_1_5) {
+            throw new Exception(
+                self::DIRECT_RSA15_DECRYPTION_UNSUPPORTED
+                . '; encrypt the XML content with AES-GCM and wrap the AES key with RSA-OAEP in an EncryptedKey'
+            );
+        }
         if (($this->cryptParams['library'] ?? null) !== 'phpseclib') {
             return null;
         }
@@ -1271,6 +1300,38 @@ class XMLSecurityKey
                 return $this->decryptPrivateRsa($private, $data);
             default:
                 throw new Exception('Unsupported key type for decryption');
+        }
+    }
+
+    /**
+     * Decrypts the content of an EncryptedData encrypted directly with this
+     * key (no EncryptedKey). XMLSecEnc::decryptNode() calls it for RSA-1.5
+     * keys.
+     *
+     * The call is dispatched to decryptData(), so a provider override (a
+     * subclass that overrides decryptData() and decrypts by other means) can
+     * handle the operation itself; its result is used. Every input that
+     * reaches the built-in direct RSA-1.5 decryption path, including through
+     * parent::decryptData(), gets the same capability error
+     * (DIRECT_RSA15_DECRYPTION_UNSUPPORTED) before key loading or RSA
+     * decryption. Malformed XML or a missing CipherValue can still fail
+     * earlier, in XMLSecEnc::decryptNode(). The context applies only for the
+     * duration of this call; its previous value is restored when the call
+     * returns or throws.
+     *
+     * @internal Called by XMLSecEnc::decryptNode().
+     * @param string $data
+     * @return string|null
+     * @throws Exception
+     */
+    final public function decryptDirectEncryptedData($data)
+    {
+        $previous = $this->directEncryptedDataContext;
+        $this->directEncryptedDataContext = true;
+        try {
+            return $this->decryptData($data);
+        } finally {
+            $this->directEncryptedDataContext = $previous;
         }
     }
 
