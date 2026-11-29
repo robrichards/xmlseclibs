@@ -600,7 +600,8 @@ class XMLSecEnc
 
         /*
          * Failures while parsing and inserting the decrypted data are all
-         * reported the same way, with no previous exception. graft() records
+         * reported the same way, with no previous exception. An insertion or
+         * removal that returns false counts as a failure. graft() records
          * each top-level copy as soon as it is inserted, before its
          * descendants, so a copy that is only partly built is removed too.
          */
@@ -678,7 +679,7 @@ class XMLSecEnc
                 throw new Exception('Error parsing decrypted XML');
             }
             $importEnc = self::graft($ownerDoc, $elements[0], $parent, $rawNode, $inserted);
-            $parent->removeChild($rawNode);
+            self::removeReplacedNode($parent, $rawNode);
             return $importEnc;
         }
         $doc = ($rawNode instanceof DOMDocument) ? $rawNode : $rawNode->ownerDocument;
@@ -688,8 +689,30 @@ class XMLSecEnc
         foreach (self::parseDecryptedInContext($decrypted, $parent) as $child) {
             self::graft($doc, $child, $parent, $rawNode, $inserted);
         }
-        $parent->removeChild($rawNode);
+        self::removeReplacedNode($parent, $rawNode);
         return $parent;
+    }
+
+    /**
+     * Remove $rawNode from $parent once its decrypted nodes are in place.
+     * A removeChild() that returns false is treated as a failure, so the
+     * caller removes the inserted nodes and the document is left unchanged.
+     * If $rawNode was detached anyway, it is put back at its position first.
+     *
+     * @param DOMNode $parent
+     * @param DOMNode $rawNode
+     * @return void
+     * @throws Exception
+     */
+    private static function removeReplacedNode(DOMNode $parent, DOMNode $rawNode)
+    {
+        $next = $rawNode->nextSibling;
+        if ($parent->removeChild($rawNode) === false) {
+            if ($rawNode->parentNode === null) {
+                $parent->insertBefore($rawNode, $next);
+            }
+            throw new Exception('Error inserting decrypted XML');
+        }
     }
 
     /**
@@ -931,17 +954,25 @@ class XMLSecEnc
      * @param DOMNode|null $before
      * @param DOMNode[]|null $inserted receives the copy inserted under $parent
      * @return DOMNode
+     * @throws Exception when insertBefore() or appendChild() returns false
      */
     private static function graft(DOMDocument $doc, DOMNode $src, DOMNode $parent, $before = null, ?array &$inserted = null)
     {
         $copy = $doc->importNode($src, false);
         if ($before !== null) {
-            $parent->insertBefore($copy, $before);
+            $result = $parent->insertBefore($copy, $before);
         } else {
-            $parent->appendChild($copy);
+            $result = $parent->appendChild($copy);
         }
+        /*
+         * Record the copy before checking the result, so a copy that ended
+         * up in the document anyway is still removed on failure.
+         */
         if ($inserted !== null) {
             $inserted[] = $copy;
+        }
+        if ($result === false) {
+            throw new Exception('Error inserting decrypted XML');
         }
         foreach ($src->childNodes as $child) {
             self::graft($doc, $child, $copy);

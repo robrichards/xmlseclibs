@@ -181,9 +181,10 @@ Bug Fixes:
   and covers cipher and padding failures in the built-in XMLSecurityKey,
   decrypted data that is not well-formed XML or does not fit the Type, a
   DOCTYPE in the decrypted data, and errors while inserting the decrypted
-  nodes. The exception has no previous exception, and the document is left
-  unchanged. Exceptions thrown by a custom decryptData() implementation
-  propagate unchanged. This applies in legacy mode as well.
+  nodes, including a DOM insertion or removal that returns false. The
+  exception has no previous exception, and the document is left unchanged.
+  Exceptions thrown by a custom decryptData() implementation propagate
+  unchanged. This applies in legacy mode as well.
 
 BREAKING CHANGES:
 - An EncryptedKey requires a key transport algorithm (RSA-1.5, RSA-OAEP,

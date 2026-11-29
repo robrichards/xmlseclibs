@@ -63,14 +63,18 @@ function outcome($doc, $enc, $key, $internalErrors)
             $result .= ' (document changed)';
         }
     }
-    $restored = libxml_use_internal_errors(false);
-    if ($restored !== $internalErrors) {
-        $result .= ' (libxml setting not restored)';
-    }
+    /*
+     * Read the queue and the current setting before changing either:
+     * switching internal errors off clears the queue.
+     */
     if (count(libxml_get_errors()) > 0) {
         $result .= ' (libxml errors left)';
     }
+    if (libxml_use_internal_errors() !== $internalErrors) {
+        $result .= ' (libxml setting not restored)';
+    }
     libxml_clear_errors();
+    libxml_use_internal_errors(false);
     if ($warnings) {
         $result .= ' (warnings: ' . implode('; ', $warnings) . ')';
     }

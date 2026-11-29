@@ -1,5 +1,5 @@
 --TEST--
-decryptNode() with replace=true removes partly inserted nodes when inserting a descendant fails
+decryptNode() with replace=true removes partly inserted nodes when an insertion or the final removal fails
 --FILE--
 <?php
 require(dirname(__FILE__) . '/../xmlseclibs.php');
@@ -26,12 +26,74 @@ class StopElement extends DOMElement
     }
 }
 
-function run($type, $plaintext, $legacy)
+/*
+ * Test-only element class whose DOM methods return false instead of
+ * throwing. $method names the method that returns false: insertBefore()
+ * and appendChild() for an element named "stop", removeChild() for the
+ * EncryptedData element. With $after set, the method first does the work
+ * and then returns false.
+ */
+class FalseElement extends DOMElement
+{
+    public static $method = '';
+    public static $after = false;
+    public static $calls = 0;
+
+    private static function refuse($method, DOMNode $node)
+    {
+        if (self::$method !== $method || ! $node instanceof DOMElement) {
+            return false;
+        }
+        if ($node->localName !== ($method === 'removeChild' ? 'EncryptedData' : 'stop')) {
+            return false;
+        }
+        self::$calls++;
+        return true;
+    }
+
+    #[\ReturnTypeWillChange]
+    public function insertBefore(DOMNode $node, ?DOMNode $child = null)
+    {
+        if (self::refuse('insertBefore', $node)) {
+            if (self::$after) {
+                parent::insertBefore($node, $child);
+            }
+            return false;
+        }
+        return parent::insertBefore($node, $child);
+    }
+
+    #[\ReturnTypeWillChange]
+    public function appendChild(DOMNode $node)
+    {
+        if (self::refuse('appendChild', $node)) {
+            if (self::$after) {
+                parent::appendChild($node);
+            }
+            return false;
+        }
+        return parent::appendChild($node);
+    }
+
+    #[\ReturnTypeWillChange]
+    public function removeChild(DOMNode $child)
+    {
+        if (self::refuse('removeChild', $child)) {
+            if (self::$after) {
+                parent::removeChild($child);
+            }
+            return false;
+        }
+        return parent::removeChild($child);
+    }
+}
+
+function run($type, $plaintext, $legacy, $class = 'StopElement')
 {
     $key = new XMLSecurityKey($legacy ? XMLSecurityKey::AES128_CBC : XMLSecurityKey::AES256_GCM);
     $key->generateSessionKey();
     $doc = new DOMDocument();
-    $doc->registerNodeClass('DOMElement', 'StopElement');
+    $doc->registerNodeClass('DOMElement', $class);
     $doc->loadXML('<env xmlns="urn:d"><box><keep/><xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#" Type="'
         . $type . '"><xenc:CipherData><xenc:CipherValue>' . base64_encode($key->encryptData($plaintext))
         . '</xenc:CipherValue></xenc:CipherData></xenc:EncryptedData><keep/></box></env>');
@@ -45,6 +107,7 @@ function run($type, $plaintext, $legacy)
     $enc->setNode($enc->locateEncryptedData($doc));
     $enc->type = $type;
     StopElement::$calls = 0;
+    FalseElement::$calls = 0;
     try {
         $enc->decryptNode($key, true);
         $result = 'success';
@@ -54,7 +117,9 @@ function run($type, $plaintext, $legacy)
     }
     $inPlace = ($encNode->parentNode === $box && $box->childNodes->item(1) === $encNode
         && $box->childNodes->length === 3);
-    return $result . ', appendChild calls ' . StopElement::$calls
+    $calls = ($class === 'StopElement') ? ', appendChild calls ' . StopElement::$calls
+        : ', ' . FalseElement::$method . ' returned false ' . FalseElement::$calls . 'x';
+    return $result . $calls
         . ', EncryptedData ' . ($inPlace ? 'in place' : 'moved or removed')
         . ', document ' . ($doc->saveXML() === $before ? 'unchanged' : 'CHANGED: ' . $doc->saveXML($doc->documentElement));
 }
@@ -67,6 +132,37 @@ foreach (array('default' => false, 'legacy' => true) as $modeName => $legacy) {
     /* Control: the same class without a "stop" element inserts normally. */
     echo "$modeName Element, control: " . run(XMLSecEnc::Element, '<item><ok/></item>', $legacy) . "\n";
 }
+
+/*
+ * The DOM methods return false instead of throwing. Each case is run with
+ * the method doing nothing and with the method doing the work anyway.
+ */
+$falseCases = array(
+    /* Element: the top-level copy is refused. */
+    array('Element, insertBefore false', XMLSecEnc::Element, 'insertBefore', '<stop a="1"><ok/></stop>'),
+    /* Element: a descendant is refused after the top-level copy and its first child are in. */
+    array('Element, appendChild false', XMLSecEnc::Element, 'appendChild', '<item><child/><deep><stop/></deep></item>'),
+    /* Element: all nodes are inserted, removing the EncryptedData is refused. */
+    array('Element, removeChild false', XMLSecEnc::Element, 'removeChild', '<item><child/></item>'),
+    /* Content: the second top-level element is refused after "text" and <one> are in. */
+    array('Content, insertBefore false', XMLSecEnc::Content, 'insertBefore', 'text<one><ok/></one><stop/>tail'),
+    /* Content: a descendant of the second top-level element is refused. */
+    array('Content, appendChild false', XMLSecEnc::Content, 'appendChild', 'text<one><ok/></one><two><stop/></two>tail'),
+    /* Content: all nodes are inserted, removing the EncryptedData is refused. */
+    array('Content, removeChild false', XMLSecEnc::Content, 'removeChild', 'text<one><ok/></one>tail'),
+);
+foreach (array('default' => false, 'legacy' => true) as $modeName => $legacy) {
+    foreach ($falseCases as list($label, $type, $method, $plaintext)) {
+        foreach (array('' => false, ' after doing the work' => true) as $suffix => $after) {
+            FalseElement::$method = $method;
+            FalseElement::$after = $after;
+            echo "$modeName $label$suffix: " . run($type, $plaintext, $legacy, 'FalseElement') . "\n";
+        }
+    }
+    /* Control: the same class with no method returning false inserts normally. */
+    FalseElement::$method = 'none';
+    echo "$modeName Content, FalseElement control: " . run(XMLSecEnc::Content, 'text<one><ok/></one>tail', $legacy, 'FalseElement') . "\n";
+}
 ?>
 --EXPECT--
 default Element, nested failure: same failure, appendChild calls 4, EncryptedData in place, document unchanged
@@ -75,3 +171,29 @@ default Element, control: success, appendChild calls 1, EncryptedData moved or r
 legacy Element, nested failure: same failure, appendChild calls 4, EncryptedData in place, document unchanged
 legacy Content, failure in third node: same failure, appendChild calls 2, EncryptedData in place, document unchanged
 legacy Element, control: success, appendChild calls 1, EncryptedData moved or removed, document CHANGED: <env xmlns="urn:d"><box><keep/><item><ok/></item><keep/></box></env>
+default Element, insertBefore false: same failure, insertBefore returned false 1x, EncryptedData in place, document unchanged
+default Element, insertBefore false after doing the work: same failure, insertBefore returned false 1x, EncryptedData in place, document unchanged
+default Element, appendChild false: same failure, appendChild returned false 1x, EncryptedData in place, document unchanged
+default Element, appendChild false after doing the work: same failure, appendChild returned false 1x, EncryptedData in place, document unchanged
+default Element, removeChild false: same failure, removeChild returned false 1x, EncryptedData in place, document unchanged
+default Element, removeChild false after doing the work: same failure, removeChild returned false 1x, EncryptedData in place, document unchanged
+default Content, insertBefore false: same failure, insertBefore returned false 1x, EncryptedData in place, document unchanged
+default Content, insertBefore false after doing the work: same failure, insertBefore returned false 1x, EncryptedData in place, document unchanged
+default Content, appendChild false: same failure, appendChild returned false 1x, EncryptedData in place, document unchanged
+default Content, appendChild false after doing the work: same failure, appendChild returned false 1x, EncryptedData in place, document unchanged
+default Content, removeChild false: same failure, removeChild returned false 1x, EncryptedData in place, document unchanged
+default Content, removeChild false after doing the work: same failure, removeChild returned false 1x, EncryptedData in place, document unchanged
+default Content, FalseElement control: success, none returned false 0x, EncryptedData moved or removed, document CHANGED: <env xmlns="urn:d"><box><keep/>text<one><ok/></one>tail<keep/></box></env>
+legacy Element, insertBefore false: same failure, insertBefore returned false 1x, EncryptedData in place, document unchanged
+legacy Element, insertBefore false after doing the work: same failure, insertBefore returned false 1x, EncryptedData in place, document unchanged
+legacy Element, appendChild false: same failure, appendChild returned false 1x, EncryptedData in place, document unchanged
+legacy Element, appendChild false after doing the work: same failure, appendChild returned false 1x, EncryptedData in place, document unchanged
+legacy Element, removeChild false: same failure, removeChild returned false 1x, EncryptedData in place, document unchanged
+legacy Element, removeChild false after doing the work: same failure, removeChild returned false 1x, EncryptedData in place, document unchanged
+legacy Content, insertBefore false: same failure, insertBefore returned false 1x, EncryptedData in place, document unchanged
+legacy Content, insertBefore false after doing the work: same failure, insertBefore returned false 1x, EncryptedData in place, document unchanged
+legacy Content, appendChild false: same failure, appendChild returned false 1x, EncryptedData in place, document unchanged
+legacy Content, appendChild false after doing the work: same failure, appendChild returned false 1x, EncryptedData in place, document unchanged
+legacy Content, removeChild false: same failure, removeChild returned false 1x, EncryptedData in place, document unchanged
+legacy Content, removeChild false after doing the work: same failure, removeChild returned false 1x, EncryptedData in place, document unchanged
+legacy Content, FalseElement control: success, none returned false 0x, EncryptedData moved or removed, document CHANGED: <env xmlns="urn:d"><box><keep/>text<one><ok/></one>tail<keep/></box></env>
