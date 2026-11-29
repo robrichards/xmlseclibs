@@ -97,6 +97,37 @@ class FalseElement extends DOMElement
     }
 }
 
+/*
+ * Test-only element class that also refuses the cleanup. insertBefore()
+ * inserts an element named "stop" and then throws, which starts the
+ * cleanup. removeChild() throws for every element other than the
+ * EncryptedData and records the name of each element it refused.
+ */
+class CleanupRefusingElement extends DOMElement
+{
+    public static $refused = array();
+
+    #[\ReturnTypeWillChange]
+    public function insertBefore(DOMNode $node, ?DOMNode $child = null)
+    {
+        $result = parent::insertBefore($node, $child);
+        if ($node instanceof DOMElement && $node->localName === 'stop') {
+            throw new DOMException('test: insertion failed after the change');
+        }
+        return $result;
+    }
+
+    #[\ReturnTypeWillChange]
+    public function removeChild(DOMNode $child)
+    {
+        if ($child instanceof DOMElement && $child->localName !== 'EncryptedData') {
+            self::$refused[] = $child->localName;
+            throw new DOMException('cleanup refused');
+        }
+        return parent::removeChild($child);
+    }
+}
+
 function run($type, $plaintext, $legacy, $class = 'StopElement')
 {
     $key = new XMLSecurityKey($legacy ? XMLSecurityKey::AES128_CBC : XMLSecurityKey::AES256_GCM);
@@ -180,6 +211,41 @@ foreach (array('default' => false, 'legacy' => true) as $modeName => $legacy) {
     FalseElement::$after = false;
     echo "$modeName Content, FalseElement control: " . run(XMLSecEnc::Content, 'text<one><ok/></one>tail', $legacy, 'FalseElement') . "\n";
 }
+
+/*
+ * The cleanup itself is refused. The exception is still the same one, and
+ * every recorded node is still tried: "text" is removed, <one> and <stop>
+ * are refused and stay, as the README describes for such a class.
+ */
+foreach (array('default' => false, 'legacy' => true) as $modeName => $legacy) {
+    $key = new XMLSecurityKey($legacy ? XMLSecurityKey::AES128_CBC : XMLSecurityKey::AES256_GCM);
+    $key->generateSessionKey();
+    $doc = new DOMDocument();
+    $doc->registerNodeClass('DOMElement', 'CleanupRefusingElement');
+    $doc->loadXML('<env xmlns="urn:d"><box><keep/><xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#" Type="'
+        . XMLSecEnc::Content . '"><xenc:CipherData><xenc:CipherValue>' . base64_encode($key->encryptData('text<one/><stop/>tail'))
+        . '</xenc:CipherValue></xenc:CipherData></xenc:EncryptedData><keep/></box></env>');
+    $enc = new XMLSecEnc();
+    if ($legacy) {
+        $enc->enableLegacyMode();
+    }
+    $enc->setNode($enc->locateEncryptedData($doc));
+    $enc->type = XMLSecEnc::Content;
+    CleanupRefusingElement::$refused = array();
+    try {
+        $enc->decryptNode($key, true);
+        $result = 'success';
+    } catch (Throwable $e) {
+        $result = (get_class($e) === 'Exception' && $e->getMessage() === XMLSecurityKey::DECRYPTION_FAILURE
+            && $e->getPrevious() === null) ? 'same failure' : get_class($e) . ': ' . $e->getMessage();
+    }
+    $children = array();
+    foreach ($doc->documentElement->firstChild->childNodes as $child) {
+        $children[] = ($child instanceof DOMElement) ? $child->localName : '"' . $child->nodeValue . '"';
+    }
+    echo "$modeName Content, cleanup refused: $result, refused " . implode(' ', CleanupRefusingElement::$refused)
+        . ', box ' . implode(' ', $children) . "\n";
+}
 ?>
 --EXPECT--
 default Element, nested failure: same failure, appendChild calls 4, EncryptedData in place, document unchanged
@@ -226,3 +292,5 @@ legacy Content, removeChild false: same failure, removeChild returned false 1x, 
 legacy Content, removeChild false after doing the work: same failure, removeChild returned false 1x, EncryptedData in place, document unchanged
 legacy Content, removeChild throws after doing the work: same failure, removeChild threw 1x, EncryptedData in place, document unchanged
 legacy Content, FalseElement control: success, none returned false 0x, EncryptedData moved or removed, document CHANGED: <env xmlns="urn:d"><box><keep/>text<one><ok/></one>tail<keep/></box></env>
+default Content, cleanup refused: same failure, refused one stop, box keep one stop EncryptedData keep
+legacy Content, cleanup refused: same failure, refused one stop, box keep one stop EncryptedData keep

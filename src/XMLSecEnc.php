@@ -609,7 +609,9 @@ class XMLSecEnc
          * each top-level copy before inserting it, so a copy that is only
          * partly built, or that was inserted by a call that then failed, is
          * removed too. A recorded copy that is not under the original parent
-         * was not inserted there and is left alone.
+         * was not inserted there and is left alone. If removing one copy
+         * fails, the remaining copies are still removed and the same
+         * exception is raised.
          */
         $inserted = array();
         $parent = $rawNode->parentNode;
@@ -618,8 +620,12 @@ class XMLSecEnc
             return self::insertDecrypted($rawNode, $insertType, $decrypted, $inserted);
         } catch (\Throwable $e) {
             foreach ($inserted as $node) {
-                if ($parent !== null && $node->parentNode === $parent) {
-                    $parent->removeChild($node);
+                try {
+                    if ($parent !== null && $node->parentNode === $parent) {
+                        $parent->removeChild($node);
+                    }
+                } catch (\Throwable) {
+                    /* Keep removing the remaining copies. */
                 }
             }
             throw new Exception(XMLSecurityKey::DECRYPTION_FAILURE);
