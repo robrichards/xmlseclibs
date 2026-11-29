@@ -628,7 +628,16 @@ class XMLSecurityDSig
             }
         }
 
-        $ret = $node->C14N($exclusive, $withComments, $arXPath, $prefixList);
+        try {
+            $ret = $node->C14N($exclusive, $withComments, $arXPath, $prefixList);
+        } catch (\Error $e) {
+            /*
+             * PHP raises an Error, not an Exception, when the XPath
+             * expression of a transform cannot be evaluated. Report it like
+             * any other canonicalization failure.
+             */
+            throw new Exception("Canonicalization failed", 0, $e);
+        }
         if ($ret === false) {
             throw new Exception("Canonicalization failed");
         }

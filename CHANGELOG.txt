@@ -98,6 +98,11 @@ Bug Fixes:
   when verifying. Signing throws before it changes the document.
   $maxXPathTransforms remains and is effectively capped at 1; a lower value
   is still honored.
+- An XPath transform whose expression cannot be evaluated now raises
+  Exception("Canonicalization failed") during signing and reference
+  validation, with the PHP Error as the previous exception. Previously the
+  PHP Error was raised. An enveloped Signature is back in place when the
+  exception is raised. This applies in legacy mode as well.
 - XMLSecurityDSig::verify() throws when the key is not a signature key,
   including when the key comes from locateKey().
   XMLSecurityKey::verifySignature() returns 0 for those key types.
