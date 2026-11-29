@@ -40,6 +40,7 @@ $publicKey->loadKey(dirname(__FILE__) . '/mycert.pem', true, true);
 
 try {
     $validatedNodes = $verifier->verifyDocument($publicKey, $doc);
+    $signature = $verifier->sigNode;
     echo "VERIFY: OK\n";
 } catch (Exception $e) {
     echo "VERIFY: ".$e->getMessage()."\n";
@@ -58,7 +59,11 @@ $selected = array();
 if ($node instanceof DOMElement
     && $node->localName === 'Response'
     && $node->namespaceURI === 'urn:example:app'
-    && $node === $doc->documentElement) {
+    && $node === $doc->documentElement
+    && $signature instanceof DOMElement
+    && $signature->localName === 'Signature'
+    && $signature->namespaceURI === XMLSecurityDSig::XMLDSIGNS
+    && $signature->parentNode === $node) {
     foreach ($node->childNodes as $child) {
         if ($child instanceof DOMElement
             && $child->localName === 'Assertion'

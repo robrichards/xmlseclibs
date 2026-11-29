@@ -173,6 +173,8 @@ Bug Fixes:
   XMLSecurityKey::fromEncryptedKeyElement() accept allowedKeyAlgorithms and
   allowedDataAlgorithms as optional arguments. allowedDataAlgorithms is
   copied onto the inner context and does not affect decryption.
+- Updated the verifyDocument() example to check the verified signature's
+  position before reading assertion values.
 
 BREAKING CHANGES:
 - An EncryptedKey requires a key transport algorithm (RSA-1.5, RSA-OAEP,

@@ -205,6 +205,8 @@ These items landed in 4.0 and still apply. Items introduced in 5.0 are listed in
 
 ## Verifying a signature (recommended)
 
+This example's protocol requires the verified Signature to be a direct child of Response.
+
 ```php
 use RobRichards\XMLSecLibs\XMLSecurityDSig;
 use RobRichards\XMLSecLibs\XMLSecurityKey;
@@ -224,19 +226,32 @@ $objDSig = new XMLSecurityDSig();
 try {
     // Throws on any failure; returns the validated nodes on success.
     $validatedNodes = $objDSig->verifyDocument($objKey, $doc);
+    // The Signature that was verified. Read it before reusing $objDSig.
+    $signature = $objDSig->sigNode;
     // Operate ONLY on $validatedNodes from here on.
 
     // Each returned node is the reference target. For an enveloped
     // signature, that node still contains the Signature element and
     // its descendants (KeyInfo, Object, and so on). Check the
     // expected element's name, namespace, and protocol-defined
-    // position, then read only the selected application children.
+    // position, check that the verified Signature is where the
+    // protocol puts it, then read only the selected application
+    // children.
     foreach ($validatedNodes as $node) {
         if (! $node instanceof DOMElement
             || $node->localName !== 'Response'
             || $node->namespaceURI !== 'urn:example:app'
             || $node !== $doc->documentElement) {
             throw new Exception('Unexpected signed element');
+        }
+
+        // Check the verified Signature's position before reading
+        // any assertion value.
+        if (! $signature instanceof DOMElement
+            || $signature->localName !== 'Signature'
+            || $signature->namespaceURI !== XMLSecurityDSig::XMLDSIGNS
+            || $signature->parentNode !== $node) {
+            throw new Exception('Unexpected Signature position');
         }
 
         $assertions = array();
