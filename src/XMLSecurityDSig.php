@@ -159,13 +159,19 @@ class XMLSecurityDSig
         array('3fff::/20', false, 'Documentation', self::IANA_IPV6_SPECIAL, '2026-11-28'),
     );
 
+    /** Most aliases (CNAME records) followed when resolving a certificate URL host. */
+    private const CERT_URL_MAX_ALIAS_DEPTH = 8;
+
     /**
-     * Internal test seam: replaces the host name lookup for certificate URL
-     * fetches so tests can run without a network. Not part of the public
-     * API; may change or be removed without notice.
+     * Internal test seam: replaces the A/AAAA lookup for certificate URL
+     * fetches so tests can run without a network. The callable has the same
+     * contract as dns_get_record($host, DNS_A | DNS_AAAA | DNS_CNAME): it returns an
+     * array of records or false, and it is called once per name looked up
+     * (the URL host, then each alias target). Not part of the public API;
+     * may change or be removed without notice.
      *
      * @internal
-     * @var null|callable function (string $host): string[]
+     * @var null|callable function (string $host): array|false
      */
     private static $certUrlResolver = null;
 
@@ -2025,8 +2031,10 @@ class XMLSecurityDSig
      *
      * Only http/https are permitted by default; file:// must be explicitly
      * enabled via $options['allow_file_scheme']. For http/https the host is
-     * resolved once and every resulting address must pass
-     * isPublicIpAddress(); if any answer is refused nothing is opened. The
+     * resolved through A/AAAA lookups, following aliases (CNAME records) to
+     * their final addresses, and every resulting address must pass
+     * isPublicIpAddress(); if the lookup fails, ends without addresses, or
+     * any answer is refused, nothing is opened. The
      * connection is made to an address that passed the check, the original
      * host is kept for the HTTP Host header and for TLS certificate
      * verification, and HTTP redirects are disabled. The http/https response
@@ -2175,8 +2183,6 @@ class XMLSecurityDSig
     {
         if ($isIpLiteral) {
             $ips = array($host);
-        } elseif (self::$certUrlResolver !== null) {
-            $ips = call_user_func(self::$certUrlResolver, $host);
         } else {
             $ips = self::resolveCertUrlHost($host);
         }
@@ -2200,30 +2206,62 @@ class XMLSecurityDSig
     /**
      * Resolve a host name to its A and AAAA addresses.
      *
+     * Each lookup asks for A and AAAA records. When the answer holds
+     * addresses, all of them are returned. When it holds only an alias
+     * (CNAME), the alias target is looked up the same way, at most
+     * CERT_URL_MAX_ALIAS_DEPTH times, and a name that is seen twice ends the
+     * lookup. A failed lookup, an answer with neither addresses nor an
+     * alias, a loop, or too many aliases leave the list empty so the caller
+     * refuses the fetch. There is no fallback to another resolver.
+     *
      * @param string $host
-     * @return string[]
+     * @return string[] Every final address found for the name.
      */
     private static function resolveCertUrlHost($host)
     {
-        $ips = array();
-        $records = @dns_get_record($host, DNS_A | DNS_AAAA);
-        if (is_array($records)) {
+        $name = strtolower($host);
+        $seen = array($name => true);
+
+        for ($depth = 0; $depth <= self::CERT_URL_MAX_ALIAS_DEPTH; $depth++) {
+            if (self::$certUrlResolver !== null) {
+                $records = call_user_func(self::$certUrlResolver, $name);
+            } else {
+                $records = @dns_get_record($name, DNS_A | DNS_AAAA | DNS_CNAME);
+            }
+            if (! is_array($records)) {
+                return array();
+            }
+
+            $ips = array();
+            $alias = null;
             foreach ($records as $record) {
+                if (! is_array($record)) {
+                    continue;
+                }
                 if (! empty($record['ip'])) {
                     $ips[] = $record['ip'];
                 }
                 if (! empty($record['ipv6'])) {
                     $ips[] = $record['ipv6'];
                 }
+                if ($alias === null && isset($record['type'], $record['target']) && $record['type'] === 'CNAME'
+                    && is_string($record['target']) && $record['target'] !== '') {
+                    $owner = isset($record['host']) && is_string($record['host']) ? strtolower(rtrim($record['host'], '.')) : $name;
+                    if ($owner === $name) {
+                        $alias = strtolower(rtrim($record['target'], '.'));
+                    }
+                }
             }
-        }
-        if (empty($ips)) {
-            $resolved = gethostbyname($host);
-            if ($resolved !== $host) {
-                $ips[] = $resolved;
+            if (! empty($ips)) {
+                return $ips;
             }
+            if ($alias === null || $alias === '' || isset($seen[$alias])) {
+                return array();
+            }
+            $seen[$alias] = true;
+            $name = $alias;
         }
-        return $ips;
+        return array();
     }
 
     /**

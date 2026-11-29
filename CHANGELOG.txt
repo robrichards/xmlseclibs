@@ -144,6 +144,12 @@ Bug Fixes:
   accepted before is now rejected.
 - Updated destination-address checks for remote certificate downloads and
   corrected the HTTP Host header for IPv6 literals and non-default ports.
+- A certificate URL host name is resolved only by A/AAAA lookups. An alias
+  (CNAME) is followed, up to 8 aliases deep, to its final addresses, and
+  all of them are checked. The connection goes to one of the approved
+  addresses; the URL's host name is kept for the Host header and TLS
+  verification. If a lookup fails, an alias loops or is too deep, or no
+  address is found, the fetch is refused.
 - Reject a symmetric key shorter than the algorithm requires when the key
   is used (AES-128: 16 bytes, AES-192: 24, AES-256: 32, TripleDES: 24,
   for CBC and GCM). Encryption names the short key; decryption uses the
