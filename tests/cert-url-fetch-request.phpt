@@ -199,61 +199,87 @@ try {
 
     /*
      * Aliases (CNAME): followed to the final addresses, all of which are
-     * checked. The URL host stays the Host header, peer name and SNI; the
-     * connection goes to one of the approved addresses.
+     * checked. The URL host stays the Host header (including a trailing
+     * dot) and, with one trailing dot removed, the TLS peer name and SNI.
+     * The connection goes to one of the approved addresses.
      */
     runZone('CNAME_WITH_ADDRESS', 'https://certs.example.com/c.pem', array(
         'certs.example.com' => array(cname('certs.example.com', 'edge.example.net'), array('host' => 'edge.example.net', 'type' => 'A', 'ip' => '93.184.216.34')),
     ));
     runZone('CNAME_ALIAS_ONLY', 'https://certs.example.com:8443/c.pem', array(
         'certs.example.com' => array(cname('certs.example.com', 'edge.example.net.')),
-        'edge.example.net' => dnsAnswers(array('93.184.216.34')),
+        'edge.example.net.' => dnsAnswers(array('93.184.216.34')),
     ));
     runZone('CNAME_ALIAS_ONLY_UPPER', 'http://Certs.Example.COM/c.pem', array(
         'certs.example.com' => array(cname('certs.example.com', 'Edge.Example.NET')),
-        'edge.example.net' => dnsAnswers(array('2606:4700:4700::1111')),
+        'edge.example.net.' => dnsAnswers(array('2606:4700:4700::1111')),
+    ));
+    /*
+     * A URL host ending in a dot is a valid absolute name. The first answer
+     * is CNAME-only; the second holds the public address.
+     */
+    runZone('CNAME_TRAILING_DOT', 'https://certs.example.com.:8443/cert.pem', array(
+        'certs.example.com.' => array(cname('certs.example.com', 'edge.example.net')),
+        'edge.example.net.' => dnsAnswers(array('93.184.216.34')),
+    ));
+    /* First lookup keeps the caller's spelling; follow-ups are absolute. */
+    runZone('CNAME_RELATIVE_FIRST', 'https://certs.example.com/c.pem', array(
+        'certs.example.com' => array(cname('certs.example.com', 'edge.example.net')),
+        'edge.example.net.' => dnsAnswers(array('93.184.216.34')),
+    ));
+    runZone('CNAME_SINGLE_LABEL', 'https://certs/c.pem', array(
+        'certs' => array(cname('certs', 'edge.example.net')),
+        'edge.example.net.' => dnsAnswers(array('93.184.216.34')),
+    ));
+    runZone('CNAME_TRAILING_DOT_OWNER_CASE', 'https://certs.example.com./c.pem', array(
+        'certs.example.com.' => array(cname('Certs.Example.COM.', 'Edge.Example.NET.')),
+        'edge.example.net.' => dnsAnswers(array('93.184.216.34')),
+    ));
+    runZone('CNAME_LOOP_DOT_CASE', 'https://certs.example.com./c.pem', array(
+        'certs.example.com.' => array(cname('certs.example.com.', 'a.example.')),
+        'a.example.' => array(cname('a.example.', 'A.example')),
     ));
     runZone('CNAME_CHAIN', 'https://certs.example.com/c.pem', array(
         'certs.example.com' => array(cname('certs.example.com', 'a.example.net')),
-        'a.example.net' => array(cname('a.example.net', 'b.example.net')),
-        'b.example.net' => array(cname('b.example.net', 'c.example.net')),
-        'c.example.net' => dnsAnswers(array('93.184.216.34')),
+        'a.example.net.' => array(cname('a.example.net', 'b.example.net')),
+        'b.example.net.' => array(cname('b.example.net', 'c.example.net')),
+        'c.example.net.' => dnsAnswers(array('93.184.216.34')),
     ));
     runZone('CNAME_CHAIN_BLOCKED_TERMINAL', 'https://certs.example.com/c.pem', array(
         'certs.example.com' => array(cname('certs.example.com', 'a.example.net')),
-        'a.example.net' => array(cname('a.example.net', 'b.example.net')),
-        'b.example.net' => dnsAnswers(array('93.184.216.34', '10.0.0.1')),
+        'a.example.net.' => array(cname('a.example.net', 'b.example.net')),
+        'b.example.net.' => dnsAnswers(array('93.184.216.34', '10.0.0.1')),
     ));
     runZone('CNAME_CHAIN_BLOCKED_ONLY', 'https://certs.example.com/c.pem', array(
         'certs.example.com' => array(cname('certs.example.com', 'a.example.net')),
-        'a.example.net' => dnsAnswers(array('64:ff9b::5db8:d822')),
+        'a.example.net.' => dnsAnswers(array('64:ff9b::5db8:d822')),
     ));
     runZone('CNAME_TARGET_LOOKUP_FAILED', 'https://certs.example.com/c.pem', array(
         'certs.example.com' => array(cname('certs.example.com', 'gone.example.net')),
-        'gone.example.net' => false,
+        'gone.example.net.' => false,
     ));
     runZone('CNAME_TARGET_EMPTY', 'https://certs.example.com/c.pem', array(
         'certs.example.com' => array(cname('certs.example.com', 'empty.example.net')),
-        'empty.example.net' => array(),
+        'empty.example.net.' => array(),
     ));
     runZone('CNAME_TARGET_NONADDRESS', 'https://certs.example.com/c.pem', array(
         'certs.example.com' => array(cname('certs.example.com', 'txt.example.net')),
-        'txt.example.net' => array(array('type' => 'TXT', 'txt' => 'x')),
+        'txt.example.net.' => array(array('type' => 'TXT', 'txt' => 'x')),
     ));
     runZone('CNAME_LOOP', 'https://certs.example.com/c.pem', array(
         'certs.example.com' => array(cname('certs.example.com', 'a.example.net')),
-        'a.example.net' => array(cname('a.example.net', 'b.example.net')),
-        'b.example.net' => array(cname('b.example.net', 'A.Example.Net.')),
+        'a.example.net.' => array(cname('a.example.net', 'b.example.net')),
+        'b.example.net.' => array(cname('b.example.net', 'A.Example.Net.')),
     ));
     runZone('CNAME_SELF', 'https://certs.example.com/c.pem', array(
         'certs.example.com' => array(cname('certs.example.com', 'certs.example.com')),
     ));
-    /* Eight aliases are followed; a ninth is too many. */
+    /* Eight additional lookups for CNAME-only answers; a ninth is too many. */
     $chain = function ($aliases) {
         $z = array();
         $from = 'certs.example.com';
         for ($i = 1; $i <= $aliases; $i++) {
-            $to = "h$i.example.net";
+            $to = "h$i.example.net.";
             $z[$from] = array(cname($from, $to));
             $from = $to;
         }
@@ -414,39 +440,70 @@ CNAME_ALIAS_ONLY: opened=1 added=1
   header: Host: certs.example.com:8443
   peer_name: certs.example.com SNI_enabled: true verify_peer: true verify_peer_name: true
   follow_location: 0 max_redirects: 0 timeout: 10 same-for-http-and-https: true
-  resolved: certs.example.com,edge.example.net
+  resolved: certs.example.com,edge.example.net.
   legacy mode: same
 CNAME_ALIAS_ONLY_UPPER: opened=1 added=1
   dial: http://[2606:4700:4700::1111]:80/c.pem
   header: Host: certs.example.com
   peer_name: certs.example.com SNI_enabled: true verify_peer: true verify_peer_name: true
   follow_location: 0 max_redirects: 0 timeout: 10 same-for-http-and-https: true
-  resolved: certs.example.com,edge.example.net
+  resolved: certs.example.com,edge.example.net.
+  legacy mode: same
+CNAME_TRAILING_DOT: opened=1 added=1
+  dial: https://93.184.216.34:8443/cert.pem
+  header: Host: certs.example.com.:8443
+  peer_name: certs.example.com SNI_enabled: true verify_peer: true verify_peer_name: true
+  follow_location: 0 max_redirects: 0 timeout: 10 same-for-http-and-https: true
+  resolved: certs.example.com.,edge.example.net.
+  legacy mode: same
+CNAME_RELATIVE_FIRST: opened=1 added=1
+  dial: https://93.184.216.34:443/c.pem
+  header: Host: certs.example.com
+  peer_name: certs.example.com SNI_enabled: true verify_peer: true verify_peer_name: true
+  follow_location: 0 max_redirects: 0 timeout: 10 same-for-http-and-https: true
+  resolved: certs.example.com,edge.example.net.
+  legacy mode: same
+CNAME_SINGLE_LABEL: opened=1 added=1
+  dial: https://93.184.216.34:443/c.pem
+  header: Host: certs
+  peer_name: certs SNI_enabled: true verify_peer: true verify_peer_name: true
+  follow_location: 0 max_redirects: 0 timeout: 10 same-for-http-and-https: true
+  resolved: certs,edge.example.net.
+  legacy mode: same
+CNAME_TRAILING_DOT_OWNER_CASE: opened=1 added=1
+  dial: https://93.184.216.34:443/c.pem
+  header: Host: certs.example.com.
+  peer_name: certs.example.com SNI_enabled: true verify_peer: true verify_peer_name: true
+  follow_location: 0 max_redirects: 0 timeout: 10 same-for-http-and-https: true
+  resolved: certs.example.com.,edge.example.net.
+  legacy mode: same
+CNAME_LOOP_DOT_CASE: opened=0 error: Unable to resolve certificate URL host
+  resolved: certs.example.com.,a.example.
   legacy mode: same
 CNAME_CHAIN: opened=1 added=1
   dial: https://93.184.216.34:443/c.pem
   header: Host: certs.example.com
   peer_name: certs.example.com SNI_enabled: true verify_peer: true verify_peer_name: true
   follow_location: 0 max_redirects: 0 timeout: 10 same-for-http-and-https: true
-  resolved: certs.example.com,a.example.net,b.example.net,c.example.net
+  resolved: certs.example.com,a.example.net.,b.example.net.,c.example.net.
   legacy mode: same
 CNAME_CHAIN_BLOCKED_TERMINAL: opened=0 error: Certificate URL host is not allowed
-  resolved: certs.example.com,a.example.net,b.example.net
+  resolved: certs.example.com,a.example.net.,b.example.net.
   legacy mode: same
 CNAME_CHAIN_BLOCKED_ONLY: opened=0 error: Certificate URL host is not allowed
-  resolved: certs.example.com,a.example.net
+  resolved: certs.example.com,a.example.net.
   legacy mode: same
 CNAME_TARGET_LOOKUP_FAILED: opened=0 error: Unable to resolve certificate URL host
-  resolved: certs.example.com,gone.example.net
+  resolved: certs.example.com,gone.example.net.
   legacy mode: same
 CNAME_TARGET_EMPTY: opened=0 error: Unable to resolve certificate URL host
-  resolved: certs.example.com,empty.example.net
+  resolved: certs.example.com,empty.example.net.
   legacy mode: same
 CNAME_TARGET_NONADDRESS: opened=0 error: Unable to resolve certificate URL host
-  resolved: certs.example.com,txt.example.net
+  resolved: certs.example.com,txt.example.net.
   legacy mode: same
 CNAME_LOOP: opened=0 error: Unable to resolve certificate URL host
-  resolved: certs.example.com,a.example.net,b.example.net
+  resolved: certs.example.com,a.example.net.,b.example.net.
   legacy mode: same
 CNAME_SELF: opened=0 error: Unable to resolve certificate URL host
   resolved: certs.example.com
@@ -456,10 +513,10 @@ CNAME_DEPTH_8: opened=1 added=1
   header: Host: certs.example.com
   peer_name: certs.example.com SNI_enabled: true verify_peer: true verify_peer_name: true
   follow_location: 0 max_redirects: 0 timeout: 10 same-for-http-and-https: true
-  resolved: certs.example.com,h1.example.net,h2.example.net,h3.example.net,h4.example.net,h5.example.net,h6.example.net,h7.example.net,h8.example.net
+  resolved: certs.example.com,h1.example.net.,h2.example.net.,h3.example.net.,h4.example.net.,h5.example.net.,h6.example.net.,h7.example.net.,h8.example.net.
   legacy mode: same
 CNAME_DEPTH_9: opened=0 error: Unable to resolve certificate URL host
-  resolved: certs.example.com,h1.example.net,h2.example.net,h3.example.net,h4.example.net,h5.example.net,h6.example.net,h7.example.net,h8.example.net
+  resolved: certs.example.com,h1.example.net.,h2.example.net.,h3.example.net.,h4.example.net.,h5.example.net.,h6.example.net.,h7.example.net.,h8.example.net.
   legacy mode: same
 LIT_NAT64: opened=0 error: Certificate URL host is not allowed
   legacy mode: same

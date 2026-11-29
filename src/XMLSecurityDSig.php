@@ -159,7 +159,7 @@ class XMLSecurityDSig
         array('3fff::/20', false, 'Documentation', self::IANA_IPV6_SPECIAL, '2026-11-28'),
     );
 
-    /** Most aliases (CNAME records) followed when resolving a certificate URL host. */
+    /** Additional lookups allowed after a CNAME-only answer. */
     private const CERT_URL_MAX_ALIAS_DEPTH = 8;
 
     /**
@@ -2031,10 +2031,11 @@ class XMLSecurityDSig
      *
      * Only http/https are permitted by default; file:// must be explicitly
      * enabled via $options['allow_file_scheme']. For http/https the host is
-     * resolved through A/AAAA lookups, following aliases (CNAME records) to
-     * their final addresses, and every resulting address must pass
-     * isPublicIpAddress(); if the lookup fails, ends without addresses, or
-     * any answer is refused, nothing is opened. The
+     * resolved through A/AAAA lookups. A CNAME-only answer leads to up to
+     * CERT_URL_MAX_ALIAS_DEPTH additional lookups for the alias target, and
+     * every resulting address must pass isPublicIpAddress(); if the lookup
+     * fails, ends without addresses, or any answer is refused, nothing is
+     * opened. The
      * connection is made to an address that passed the check, the original
      * host is kept for the HTTP Host header and for TLS certificate
      * verification, and HTTP redirects are disabled. The http/https response
@@ -2042,8 +2043,10 @@ class XMLSecurityDSig
      * Exception.
      *
      * TLS identity: for a DNS host name, the certificate is verified against
-     * that name and the name is sent as SNI. For an IP literal, the
-     * certificate is verified against the IP address and no SNI is sent.
+     * that name (with one trailing dot removed) and that form is sent as
+     * SNI. The HTTP Host header keeps a trailing dot when the URL has one.
+     * For an IP literal, the certificate is verified against the IP address
+     * and no SNI is sent.
      *
      * @param string $url
      * @param null|array $options
@@ -2126,6 +2129,12 @@ class XMLSecurityDSig
             $hostHeader .= ':'.$port;
         }
 
+        /*
+         * TLS identity is the URL host, not the alias target or the pinned
+         * address. RFC 6066: the SNI host name omits a trailing dot.
+         */
+        $tlsName = $isIpLiteral ? $host : self::normalizeCertUrlName($host);
+
         $headers = 'Host: '.$hostHeader."\r\n";
         $streamOpts = array(
             'follow_location' => 0,
@@ -2134,7 +2143,7 @@ class XMLSecurityDSig
             'header' => $headers,
         );
         $sslOpts = array(
-            'peer_name' => $host,
+            'peer_name' => $tlsName,
             'SNI_enabled' => ! $isIpLiteral,
             'verify_peer' => true,
             'verify_peer_name' => true,
@@ -2204,14 +2213,48 @@ class XMLSecurityDSig
     }
 
     /**
+     * Lowercase a DNS name and strip one trailing dot, for comparison and
+     * loop detection.
+     *
+     * @param string $name
+     * @return string
+     */
+    private static function normalizeCertUrlName($name)
+    {
+        $name = strtolower($name);
+        if ($name !== '' && substr($name, -1) === '.') {
+            $name = substr($name, 0, -1);
+        }
+        return $name;
+    }
+
+    /**
+     * Return $name as an absolute DNS name (lowercase, with a trailing dot)
+     * for a follow-up lookup of a CNAME target.
+     *
+     * @param string $name
+     * @return string
+     */
+    private static function absoluteCertUrlName($name)
+    {
+        $name = strtolower($name);
+        if ($name !== '' && substr($name, -1) !== '.') {
+            $name .= '.';
+        }
+        return $name;
+    }
+
+    /**
      * Resolve a host name to its A and AAAA addresses.
      *
-     * Each lookup asks for A and AAAA records. When the answer holds
-     * addresses, all of them are returned. When it holds only an alias
-     * (CNAME), the alias target is looked up the same way, at most
-     * CERT_URL_MAX_ALIAS_DEPTH times, and a name that is seen twice ends the
-     * lookup. A failed lookup, an answer with neither addresses nor an
-     * alias, a loop, or too many aliases leave the list empty so the caller
+     * The first lookup uses the URL host as supplied, after lowercasing,
+     * without adding a trailing dot. When the answer holds addresses, all
+     * of them are returned immediately. When it holds only an alias
+     * (CNAME), the alias target is looked up as an absolute name, for up
+     * to CERT_URL_MAX_ALIAS_DEPTH additional lookups. Comparison and loop
+     * detection use the lowercase name without a trailing dot. A
+     * failed lookup, an answer with neither addresses nor an alias, a loop,
+     * or too many additional lookups leave the list empty so the caller
      * refuses the fetch. There is no fallback to another resolver.
      *
      * @param string $host
@@ -2220,7 +2263,7 @@ class XMLSecurityDSig
     private static function resolveCertUrlHost($host)
     {
         $name = strtolower($host);
-        $seen = array($name => true);
+        $seen = array(self::normalizeCertUrlName($name) => true);
 
         for ($depth = 0; $depth <= self::CERT_URL_MAX_ALIAS_DEPTH; $depth++) {
             if (self::$certUrlResolver !== null) {
@@ -2234,6 +2277,7 @@ class XMLSecurityDSig
 
             $ips = array();
             $alias = null;
+            $current = self::normalizeCertUrlName($name);
             foreach ($records as $record) {
                 if (! is_array($record)) {
                     continue;
@@ -2246,20 +2290,26 @@ class XMLSecurityDSig
                 }
                 if ($alias === null && isset($record['type'], $record['target']) && $record['type'] === 'CNAME'
                     && is_string($record['target']) && $record['target'] !== '') {
-                    $owner = isset($record['host']) && is_string($record['host']) ? strtolower(rtrim($record['host'], '.')) : $name;
-                    if ($owner === $name) {
-                        $alias = strtolower(rtrim($record['target'], '.'));
+                    $owner = isset($record['host']) && is_string($record['host'])
+                        ? self::normalizeCertUrlName($record['host'])
+                        : $current;
+                    if ($owner === $current) {
+                        $alias = $record['target'];
                     }
                 }
             }
             if (! empty($ips)) {
                 return $ips;
             }
-            if ($alias === null || $alias === '' || isset($seen[$alias])) {
+            if ($alias === null) {
                 return array();
             }
-            $seen[$alias] = true;
-            $name = $alias;
+            $normalized = self::normalizeCertUrlName($alias);
+            if ($normalized === '' || isset($seen[$normalized])) {
+                return array();
+            }
+            $seen[$normalized] = true;
+            $name = self::absoluteCertUrlName($alias);
         }
         return array();
     }
