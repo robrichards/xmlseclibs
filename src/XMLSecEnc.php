@@ -521,8 +521,12 @@ class XMLSecEnc
      * XMLSecurityKey, decrypted data that is not well-formed XML or does not
      * fit the Type, a DOCTYPE in the decrypted data, and an error while
      * inserting the decrypted nodes. The document is left unchanged when this
-     * happens. Errors from a missing key, the algorithm policy, the node to
-     * decrypt (no node, no parent, no CipherValue), key loading and
+     * happens. Undoing a partial replacement uses the DOM methods of the
+     * document's node classes, so a registered node class that also refuses
+     * those calls (removeChild() of an inserted node, insertBefore() of the
+     * EncryptedData node) can leave the document changed. Errors from a
+     * missing key, the algorithm policy, the node to decrypt (no node, no
+     * parent, no CipherValue), key loading and
      * XMLSecurityKey::DIRECT_RSA15_DECRYPTION_UNSUPPORTED keep their own
      * messages. An exception thrown by a custom decryptData() implementation
      * (a key subclass) propagates unchanged; data it returns goes through the
@@ -602,17 +606,20 @@ class XMLSecEnc
          * Failures while parsing and inserting the decrypted data are all
          * reported the same way, with no previous exception. An insertion or
          * removal that returns false counts as a failure. graft() records
-         * each top-level copy as soon as it is inserted, before its
-         * descendants, so a copy that is only partly built is removed too.
+         * each top-level copy before inserting it, so a copy that is only
+         * partly built, or that was inserted by a call that then failed, is
+         * removed too. A recorded copy that is not under the original parent
+         * was not inserted there and is left alone.
          */
         $inserted = array();
+        $parent = $rawNode->parentNode;
         $previous = libxml_use_internal_errors(true);
         try {
             return self::insertDecrypted($rawNode, $insertType, $decrypted, $inserted);
         } catch (\Throwable $e) {
             foreach ($inserted as $node) {
-                if ($node->parentNode !== null) {
-                    $node->parentNode->removeChild($node);
+                if ($parent !== null && $node->parentNode === $parent) {
+                    $parent->removeChild($node);
                 }
             }
             throw new Exception(XMLSecurityKey::DECRYPTION_FAILURE);
@@ -695,9 +702,10 @@ class XMLSecEnc
 
     /**
      * Remove $rawNode from $parent once its decrypted nodes are in place.
-     * A removeChild() that returns false is treated as a failure, so the
-     * caller removes the inserted nodes and the document is left unchanged.
-     * If $rawNode was detached anyway, it is put back at its position first.
+     * A removeChild() that returns false or throws is treated as a failure,
+     * so the caller removes the inserted nodes and the document is left
+     * unchanged. If $rawNode was detached anyway, it is put back at its
+     * position first.
      *
      * @param DOMNode $parent
      * @param DOMNode $rawNode
@@ -707,11 +715,31 @@ class XMLSecEnc
     private static function removeReplacedNode(DOMNode $parent, DOMNode $rawNode)
     {
         $next = $rawNode->nextSibling;
-        if ($parent->removeChild($rawNode) === false) {
-            if ($rawNode->parentNode === null) {
-                $parent->insertBefore($rawNode, $next);
-            }
+        try {
+            $removed = $parent->removeChild($rawNode);
+        } catch (\Throwable $e) {
+            self::restoreNode($parent, $rawNode, $next);
+            throw $e;
+        }
+        if ($removed === false) {
+            self::restoreNode($parent, $rawNode, $next);
             throw new Exception('Error inserting decrypted XML');
+        }
+    }
+
+    /**
+     * Put $node back under $parent in front of $next if a failed removal
+     * detached it.
+     *
+     * @param DOMNode $parent
+     * @param DOMNode $node
+     * @param DOMNode|null $next
+     * @return void
+     */
+    private static function restoreNode(DOMNode $parent, DOMNode $node, $next)
+    {
+        if ($node->parentNode !== $parent) {
+            $parent->insertBefore($node, $next);
         }
     }
 
@@ -952,24 +980,25 @@ class XMLSecEnc
      * @param DOMNode $src
      * @param DOMNode $parent
      * @param DOMNode|null $before
-     * @param DOMNode[]|null $inserted receives the copy inserted under $parent
+     * @param DOMNode[]|null $inserted receives the copy to be inserted under $parent
      * @return DOMNode
      * @throws Exception when insertBefore() or appendChild() returns false
      */
     private static function graft(DOMDocument $doc, DOMNode $src, DOMNode $parent, $before = null, ?array &$inserted = null)
     {
         $copy = $doc->importNode($src, false);
+        /*
+         * Record the copy before inserting it, so a copy that ends up in the
+         * document is removed on failure even if the insertion call returns
+         * false or throws.
+         */
+        if ($inserted !== null) {
+            $inserted[] = $copy;
+        }
         if ($before !== null) {
             $result = $parent->insertBefore($copy, $before);
         } else {
             $result = $parent->appendChild($copy);
-        }
-        /*
-         * Record the copy before checking the result, so a copy that ended
-         * up in the document anyway is still removed on failure.
-         */
-        if ($inserted !== null) {
-            $inserted[] = $copy;
         }
         if ($result === false) {
             throw new Exception('Error inserting decrypted XML');
