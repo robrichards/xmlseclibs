@@ -450,7 +450,7 @@ opt-in tripledes-cbc (24):
 unknown size: expected=NULL, 16-byte key 16 (returned), 20-byte key 32
 size 24: 16-byte key 24 (replaced), 20-byte key 24
 cleared: 16-byte key 16
-size 0: Expected session key size must be a positive number of bytes
+size 0: Expected session key size must be 16, 24 or 32 bytes
 fromEncryptedKeyElement: expected=NULL
 oaep 20-byte key: 20
 provider: provider-result

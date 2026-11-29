@@ -534,9 +534,12 @@ class XMLSecurityKey
      *
      * XMLSecEnc::staticLocateKeyInfo() and XMLSecEnc::locateKeyInfo() set it
      * on the key they return for an EncryptedKey (embedded or through a
-     * RetrievalMethod) when the base key passed to them is a symmetric data
-     * key. Callers that build an EncryptedKey key another way, for example
-     * with fromEncryptedKeyElement(), can call this before
+     * RetrievalMethod): from the base key passed to them when it is a
+     * symmetric data key, or, when no base key is passed and the lookup
+     * starts at an EncryptedData, from that EncryptedData's EncryptionMethod
+     * if its algorithm is on the allowed data algorithms. A lookup that
+     * starts at an EncryptedKey, and fromEncryptedKeyElement(), set no size;
+     * callers that build an EncryptedKey key that way can call this before
      * XMLSecEnc::decryptKey().
      *
      * With a size set, built-in RSA-1.5 decryption returns the decrypted key
@@ -546,13 +549,17 @@ class XMLSecurityKey
      * RSA15_SESSION_KEY_SIZE random bytes, as before. RSA-OAEP decryption and
      * subclasses that override decryptData() are not affected.
      *
+     * Only the XML Encryption session key sizes are accepted: 16, 24 or 32
+     * bytes (AES-128, AES-192 or TripleDES, AES-256), or null. Any other
+     * value throws.
+     *
      * @param int|null $bytes Expected key length in bytes, or null when unknown.
      * @throws Exception
      */
     public function setExpectedSessionKeySize(?int $bytes): void
     {
-        if ($bytes !== null && $bytes < 1) {
-            throw new Exception('Expected session key size must be a positive number of bytes');
+        if ($bytes !== null && ! self::isPlausibleSessionKeyLength($bytes)) {
+            throw new Exception('Expected session key size must be 16, 24 or 32 bytes');
         }
         $this->expectedSessionKeySize = $bytes;
     }

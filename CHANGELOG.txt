@@ -110,16 +110,20 @@ Bug Fixes:
   characters were removed from the fragment, does not resolve.
 - RSA-1.5 EncryptedKey decryption (legacy mode or the explicit RSA-1.5
   opt-in) returns a key of the data algorithm's key size whether or not it
-  succeeds. staticLocateKeyInfo() and locateKeyInfo() pass that size, from
-  the symmetric data key they are given, to the EncryptedKey key they
-  return, for an embedded EncryptedKey and for a RetrievalMethod. A
+  succeeds. staticLocateKeyInfo() and locateKeyInfo() pass that size to
+  the EncryptedKey key they return, for an embedded EncryptedKey and for a
+  RetrievalMethod. The size comes from the symmetric data key they are
+  given or, when no base key is given and the lookup starts at an
+  EncryptedData, from its EncryptionMethod if that algorithm is on the
+  allowed data algorithms. A
   decrypted key of another length is replaced with random bytes of that
   size, as a block that does not decrypt is, so both fail at the same later
   step. Previously the replacement was always 32 bytes. New
   XMLSecurityKey::setExpectedSessionKeySize() and
   getExpectedSessionKeySize() let callers that build the EncryptedKey key
   another way (for example with fromEncryptedKeyElement()) supply the size
-  before decryptKey(). Without a size, the behaviour is unchanged: 16, 24
+  before decryptKey(); the setter accepts 16, 24, 32 or null and throws
+  for any other value. Without a size, the behaviour is unchanged: 16, 24
   and 32 byte keys are returned and anything else becomes 32 random bytes.
   RSA-OAEP, keys that override decryptData(), and the direct RSA-1.5
   EncryptedData error are not affected.
