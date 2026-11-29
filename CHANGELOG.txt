@@ -142,6 +142,17 @@ Bug Fixes:
   allow_file_scheme, the URL and host restrictions, redirect handling and the
   timeout are unchanged. A certificate response larger than 1 MiB that was
   accepted before is now rejected.
+- Updated destination-address checks for remote certificate downloads and
+  corrected the HTTP Host header for IPv6 literals and non-default ports.
+- A certificate URL host name is resolved only by A/AAAA lookups. An alias
+  (CNAME) is followed, with up to eight additional lookups for CNAME-only
+  answers, to its final addresses, and all of them are checked. On the
+  first lookup of a name without a trailing dot, a CNAME whose owner is
+  that name plus a suffix is also followed. The
+  connection goes to one of the approved addresses. The URL's host name is
+  kept for the Host header, including a trailing dot when the URL has one;
+  TLS verification and SNI omit one trailing dot. If a lookup fails, an
+  alias loops or is too deep, or no address is found, the fetch is refused.
 - Reject a symmetric key shorter than the algorithm requires when the key
   is used (AES-128: 16 bytes, AES-192: 24, AES-256: 32, TripleDES: 24,
   for CBC and GCM). Encryption names the short key; decryption uses the
