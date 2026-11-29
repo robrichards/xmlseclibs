@@ -83,6 +83,92 @@ class XMLSecurityDSig
      */
     const MAX_REMOTE_CERT_BYTES = 1048576;
 
+    /** IANA IPv4 Special-Purpose Address Registry. */
+    private const IANA_IPV4_SPECIAL = 'https://www.iana.org/assignments/iana-ipv4-special-registry/';
+
+    /** IANA IPv4 Multicast Address Space Registry. */
+    private const IANA_IPV4_MULTICAST = 'https://www.iana.org/assignments/multicast-addresses/';
+
+    /** IANA IPv6 Special-Purpose Address Registry. */
+    private const IANA_IPV6_SPECIAL = 'https://www.iana.org/assignments/iana-ipv6-special-registry/';
+
+    /**
+     * Destination-address table for IPv4 certificate URL fetches.
+     *
+     * Each entry is array(CIDR, allowed, registry name, reference, date
+     * checked). The most specific matching entry decides; an address that
+     * matches no entry is allowed. "allowed" follows the registry's
+     * "Globally Reachable" column; entries without a value there (deprecated
+     * blocks) are not allowed. Registry entries that are globally reachable
+     * and are not inside a refused block need no entry (192.31.196.0/24,
+     * 192.52.193.0/24, 192.175.48.0/24).
+     */
+    private const CERT_URL_IPV4_TABLE = array(
+        array('0.0.0.0/8', false, '"This network"', self::IANA_IPV4_SPECIAL, '2026-11-28'),
+        array('0.0.0.0/32', false, '"This host on this network"', self::IANA_IPV4_SPECIAL, '2026-11-28'),
+        array('10.0.0.0/8', false, 'Private-Use', self::IANA_IPV4_SPECIAL, '2026-11-28'),
+        array('100.64.0.0/10', false, 'Shared Address Space', self::IANA_IPV4_SPECIAL, '2026-11-28'),
+        array('127.0.0.0/8', false, 'Loopback', self::IANA_IPV4_SPECIAL, '2026-11-28'),
+        array('169.254.0.0/16', false, 'Link Local', self::IANA_IPV4_SPECIAL, '2026-11-28'),
+        array('172.16.0.0/12', false, 'Private-Use', self::IANA_IPV4_SPECIAL, '2026-11-28'),
+        array('192.0.0.0/24', false, 'IETF Protocol Assignments', self::IANA_IPV4_SPECIAL, '2026-11-28'),
+        array('192.0.0.0/29', false, 'IPv4 Service Continuity Prefix', self::IANA_IPV4_SPECIAL, '2026-11-28'),
+        array('192.0.0.8/32', false, 'IPv4 dummy address', self::IANA_IPV4_SPECIAL, '2026-11-28'),
+        array('192.0.0.9/32', true, 'Port Control Protocol Anycast', self::IANA_IPV4_SPECIAL, '2026-11-28'),
+        array('192.0.0.10/32', true, 'Traversal Using Relays around NAT Anycast', self::IANA_IPV4_SPECIAL, '2026-11-28'),
+        array('192.0.0.170/32', false, 'NAT64/DNS64 Discovery', self::IANA_IPV4_SPECIAL, '2026-11-28'),
+        array('192.0.0.171/32', false, 'NAT64/DNS64 Discovery', self::IANA_IPV4_SPECIAL, '2026-11-28'),
+        array('192.0.2.0/24', false, 'Documentation (TEST-NET-1)', self::IANA_IPV4_SPECIAL, '2026-11-28'),
+        array('192.88.99.0/24', false, 'Deprecated (6to4 Relay Anycast)', self::IANA_IPV4_SPECIAL, '2026-11-28'),
+        array('192.88.99.2/32', false, '6a44-relay anycast address', self::IANA_IPV4_SPECIAL, '2026-11-28'),
+        array('192.168.0.0/16', false, 'Private-Use', self::IANA_IPV4_SPECIAL, '2026-11-28'),
+        array('198.18.0.0/15', false, 'Benchmarking', self::IANA_IPV4_SPECIAL, '2026-11-28'),
+        array('198.51.100.0/24', false, 'Documentation (TEST-NET-2)', self::IANA_IPV4_SPECIAL, '2026-11-28'),
+        array('203.0.113.0/24', false, 'Documentation (TEST-NET-3)', self::IANA_IPV4_SPECIAL, '2026-11-28'),
+        array('224.0.0.0/4', false, 'Multicast', self::IANA_IPV4_MULTICAST, '2026-11-28'),
+        array('240.0.0.0/4', false, 'Reserved', self::IANA_IPV4_SPECIAL, '2026-11-28'),
+        array('255.255.255.255/32', false, 'Limited Broadcast', self::IANA_IPV4_SPECIAL, '2026-11-28'),
+    );
+
+    /**
+     * Destination-address table for IPv6 certificate URL fetches, applied
+     * only inside 2000::/3 (see publicDialAddress()).
+     *
+     * Same entry layout and rules as CERT_URL_IPV4_TABLE. Registry entries
+     * outside 2000::/3 (::/128, ::1/128, ::ffff:0:0/96, 64:ff9b::/96,
+     * 64:ff9b:1::/48, 100::/64, 100:0:0:1::/64, 5f00::/16, fc00::/7,
+     * fe80::/10) are handled before this table and have no entry. 6to4
+     * (2002::/16) and Teredo (2001::/32) have no "Globally Reachable" value
+     * in the registry and are not allowed. 2620:4f:8000::/48 is globally
+     * reachable and needs no entry.
+     */
+    private const CERT_URL_IPV6_TABLE = array(
+        array('2001::/23', false, 'IETF Protocol Assignments', self::IANA_IPV6_SPECIAL, '2026-11-28'),
+        array('2001::/32', false, 'TEREDO', self::IANA_IPV6_SPECIAL, '2026-11-28'),
+        array('2001:1::1/128', true, 'Port Control Protocol Anycast', self::IANA_IPV6_SPECIAL, '2026-11-28'),
+        array('2001:1::2/128', true, 'Traversal Using Relays around NAT Anycast', self::IANA_IPV6_SPECIAL, '2026-11-28'),
+        array('2001:1::3/128', true, 'DNS-SD Service Registration Protocol Anycast', self::IANA_IPV6_SPECIAL, '2026-11-28'),
+        array('2001:2::/48', false, 'Benchmarking', self::IANA_IPV6_SPECIAL, '2026-11-28'),
+        array('2001:3::/32', true, 'AMT', self::IANA_IPV6_SPECIAL, '2026-11-28'),
+        array('2001:4:112::/48', true, 'AS112-v6', self::IANA_IPV6_SPECIAL, '2026-11-28'),
+        array('2001:10::/28', false, 'Deprecated (previously ORCHID)', self::IANA_IPV6_SPECIAL, '2026-11-28'),
+        array('2001:20::/28', true, 'ORCHIDv2', self::IANA_IPV6_SPECIAL, '2026-11-28'),
+        array('2001:30::/28', true, 'Drone Remote ID Protocol Entity Tags (DETs) Prefix', self::IANA_IPV6_SPECIAL, '2026-11-28'),
+        array('2001:db8::/32', false, 'Documentation', self::IANA_IPV6_SPECIAL, '2026-11-28'),
+        array('2002::/16', false, '6to4', self::IANA_IPV6_SPECIAL, '2026-11-28'),
+        array('3fff::/20', false, 'Documentation', self::IANA_IPV6_SPECIAL, '2026-11-28'),
+    );
+
+    /**
+     * Internal test seam: replaces the host name lookup for certificate URL
+     * fetches so tests can run without a network. Not part of the public
+     * API; may change or be removed without notice.
+     *
+     * @internal
+     * @var null|callable function (string $host): string[]
+     */
+    private static $certUrlResolver = null;
+
     /** Default maximum namespaces allowed on a single XPath transform. */
     const MAX_XPATH_NAMESPACES = 20;
 
@@ -1935,15 +2021,21 @@ class XMLSecurityDSig
     }
 
     /**
-     * Fetch a certificate from a URL with SSRF protections.
+     * Fetch a certificate from a URL.
      *
      * Only http/https are permitted by default; file:// must be explicitly
      * enabled via $options['allow_file_scheme']. For http/https the host is
-     * resolved and every resulting IP address is validated to be public
-     * (rejecting loopback, private, link-local, reserved and CGNAT ranges),
-     * and HTTP redirects are disabled so a public URL cannot bounce to an
-     * internal one. The http/https response body is limited to
-     * MAX_REMOTE_CERT_BYTES; a longer body throws an Exception.
+     * resolved once and every resulting address must pass
+     * isPublicIpAddress(); if any answer is refused nothing is opened. The
+     * connection is made to an address that passed the check, the original
+     * host is kept for the HTTP Host header and for TLS certificate
+     * verification, and HTTP redirects are disabled. The http/https response
+     * body is limited to MAX_REMOTE_CERT_BYTES; a longer body throws an
+     * Exception.
+     *
+     * TLS identity: for a DNS host name, the certificate is verified against
+     * that name and the name is sent as SNI. For an IP literal, the
+     * certificate is verified against the IP address and no SNI is sent.
      *
      * @param string $url
      * @param null|array $options
@@ -1974,20 +2066,41 @@ class XMLSecurityDSig
             throw new Exception('Unsupported certificate URL scheme');
         }
 
-        $host = isset($parts['host']) ? trim($parts['host'], '[]') : '';
-        if ($host === '') {
-            throw new Exception('Certificate URL host is not allowed');
+        $rawHost = isset($parts['host']) ? $parts['host'] : '';
+        $bracketed = strlen($rawHost) > 1 && $rawHost[0] === '[' && substr($rawHost, -1) === ']';
+        if ($bracketed) {
+            /* A bracketed host must be an IPv6 literal (RFC 3986 section 3.2.2). */
+            $host = substr($rawHost, 1, -1);
+            $binary = @inet_pton($host);
+            if ($binary === false || strlen($binary) !== 16) {
+                throw new Exception('Certificate URL host is not allowed');
+            }
+            /* Canonical text form of the same address. */
+            $host = inet_ntop($binary);
+            $isIpLiteral = true;
+        } else {
+            $host = strtolower($rawHost);
+            if ($host === '' || strpbrk($host, '[]') !== false) {
+                throw new Exception('Certificate URL host is not allowed');
+            }
+            $binary = (strpos($host, ':') === false) ? @inet_pton($host) : false;
+            $isIpLiteral = ($binary !== false && strlen($binary) === 4);
+            if (! $isIpLiteral && strpos($host, ':') !== false) {
+                throw new Exception('Certificate URL host is not allowed');
+            }
         }
-        $ips = self::assertPublicHost($host);
+
+        $ips = self::assertPublicHost($host, $isIpLiteral);
 
         /*
-         * Pin the connection to an already-validated IP so a DNS rebinding
-         * between the SSRF check and the fetch cannot reach a private address.
-         * Preserve the original Host / TLS peer name for virtual hosting and
-         * certificate verification.
+         * Pin the connection to an address that passed the check, so a second
+         * lookup between the check and the connection cannot change the
+         * destination. For an IPv4-mapped or IPv4-compatible IPv6 address
+         * the validated embedded IPv4 address is dialed.
          */
         $pinnedIp = $ips[0];
-        $port = isset($parts['port']) ? (int) $parts['port'] : ($scheme === 'https' ? 443 : 80);
+        $defaultPort = ($scheme === 'https') ? 443 : 80;
+        $port = isset($parts['port']) ? (int) $parts['port'] : $defaultPort;
         $path = isset($parts['path']) ? $parts['path'] : '/';
         if (isset($parts['query'])) {
             $path .= '?'.$parts['query'];
@@ -1999,7 +2112,13 @@ class XMLSecurityDSig
         }
         $fetchUrl = $scheme.'://'.$authority.$path;
 
-        $headers = 'Host: '.$host."\r\n";
+        /* RFC 9110 section 7.2: bracket IPv6 literals, keep a non-default port. */
+        $hostHeader = (strpos($host, ':') !== false) ? '['.$host.']' : $host;
+        if ($port !== $defaultPort) {
+            $hostHeader .= ':'.$port;
+        }
+
+        $headers = 'Host: '.$hostHeader."\r\n";
         $streamOpts = array(
             'follow_location' => 0,
             'max_redirects' => 0,
@@ -2008,7 +2127,7 @@ class XMLSecurityDSig
         );
         $sslOpts = array(
             'peer_name' => $host,
-            'SNI_enabled' => true,
+            'SNI_enabled' => ! $isIpLiteral,
             'verify_peer' => true,
             'verify_peer_name' => true,
         );
@@ -2041,91 +2160,203 @@ class XMLSecurityDSig
     }
 
     /**
-     * Ensure a host resolves only to public IP addresses (SSRF guard).
+     * Ensure a host resolves only to addresses accepted by isPublicIpAddress().
      *
-     * @param string $host Hostname or IP literal (IPv6 without brackets).
-     * @return string[] Validated public IP addresses for this host.
-     * @throws Exception when the host cannot be resolved or maps to a
-     *                   non-public address.
+     * @param string $host Host name, IPv4 literal, or canonical IPv6 literal
+     *                     without brackets.
+     * @param bool $isIpLiteral True when $host is an IP literal from the URL.
+     * @return string[] Addresses to connect to, in resolver order. An
+     *                  IPv4-mapped or IPv4-compatible IPv6 address is returned
+     *                  as its embedded IPv4 address.
+     * @throws Exception when the host cannot be resolved or any answer is
+     *                   refused.
      */
-    private static function assertPublicHost($host)
+    private static function assertPublicHost($host, $isIpLiteral = false)
     {
-        $ips = array();
-        if (filter_var($host, FILTER_VALIDATE_IP)) {
-            $ips[] = $host;
+        if ($isIpLiteral) {
+            $ips = array($host);
+        } elseif (self::$certUrlResolver !== null) {
+            $ips = call_user_func(self::$certUrlResolver, $host);
         } else {
-            $records = @dns_get_record($host, DNS_A | DNS_AAAA);
-            if (is_array($records)) {
-                foreach ($records as $record) {
-                    if (! empty($record['ip'])) {
-                        $ips[] = $record['ip'];
-                    }
-                    if (! empty($record['ipv6'])) {
-                        $ips[] = $record['ipv6'];
-                    }
-                }
-            }
-            if (empty($ips)) {
-                $resolved = gethostbyname($host);
-                if ($resolved !== $host) {
-                    $ips[] = $resolved;
-                }
-            }
+            $ips = self::resolveCertUrlHost($host);
         }
 
-        if (empty($ips)) {
+        if (! is_array($ips) || empty($ips)) {
             throw new Exception('Unable to resolve certificate URL host');
         }
 
+        $dial = array();
         foreach ($ips as $ip) {
-            if (! self::isPublicIpAddress($ip)) {
+            $address = self::publicDialAddress($ip);
+            if ($address === null) {
                 throw new Exception('Certificate URL host is not allowed');
             }
+            $dial[] = $address;
         }
 
-        return array_values(array_unique($ips));
+        return array_values(array_unique($dial));
     }
 
     /**
-     * Return true when $ip is a public unicast address safe to fetch.
+     * Resolve a host name to its A and AAAA addresses.
      *
-     * Unwraps IPv4-mapped / IPv4-compatible IPv6 so FILTER_FLAG_NO_* checks
-     * apply to the embedded IPv4 (PHP treats ::ffff:127.0.0.1 as "public").
+     * @param string $host
+     * @return string[]
+     */
+    private static function resolveCertUrlHost($host)
+    {
+        $ips = array();
+        $records = @dns_get_record($host, DNS_A | DNS_AAAA);
+        if (is_array($records)) {
+            foreach ($records as $record) {
+                if (! empty($record['ip'])) {
+                    $ips[] = $record['ip'];
+                }
+                if (! empty($record['ipv6'])) {
+                    $ips[] = $record['ipv6'];
+                }
+            }
+        }
+        if (empty($ips)) {
+            $resolved = gethostbyname($host);
+            if ($resolved !== $host) {
+                $ips[] = $resolved;
+            }
+        }
+        return $ips;
+    }
+
+    /**
+     * Return true when $ip is an address that certificate URL fetches may
+     * connect to.
      *
      * @param string $ip
      * @return bool
      */
     private static function isPublicIpAddress($ip)
     {
-        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
-            $binary = inet_pton($ip);
-            if ($binary !== false && strlen($binary) === 16) {
-                $mappedPrefix = "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff";
-                $compatPrefix = "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00";
-                if (substr($binary, 0, 12) === $mappedPrefix) {
-                    $ip = inet_ntop(substr($binary, 12));
-                } elseif (substr($binary, 0, 12) === $compatPrefix) {
-                    $v4 = substr($binary, 12);
-                    /* Leave :: and ::1 as IPv6 (handled by reserved-range flags). */
-                    if ($v4 !== "\x00\x00\x00\x00" && $v4 !== "\x00\x00\x00\x01") {
-                        $ip = inet_ntop($v4);
-                    }
-                }
-            }
+        return self::publicDialAddress($ip) !== null;
+    }
+
+    /**
+     * Classify an address for certificate URL fetches.
+     *
+     * The rules are applied in this order and the first one that applies
+     * decides:
+     *
+     * 1. The IPv6 unspecified (::) and loopback (::1) addresses are refused.
+     * 2. IPv4-mapped (::ffff:0:0/96) and IPv4-compatible (::/96) IPv6
+     *    addresses are judged by their embedded IPv4 address under rule 4.
+     *    When accepted, the embedded IPv4 address is the one connected to.
+     * 3. Other IPv6 addresses must be in 2000::/3, the IPv6 global-unicast
+     *    range. Individual allocations within that range are recorded in a
+     *    separate IANA registry that this library does not track. Addresses
+     *    outside 2000::/3 are refused; this covers the unique-local,
+     *    link-local, multicast, discard-only, SRv6 SID and reserved blocks,
+     *    and the standard NAT64 prefixes 64:ff9b::/96 and 64:ff9b:1::/48.
+     *    Inside 2000::/3, CERT_URL_IPV6_TABLE applies; it refuses, among
+     *    others, 6to4 (2002::/16), Teredo (2001::/32) and both documentation
+     *    prefixes (2001:db8::/32, 3fff::/20). A network-specific NAT64
+     *    prefix that an operator places inside its own global-unicast space
+     *    cannot be identified by a static table and is treated as any other
+     *    global-unicast address.
+     * 4. IPv4 addresses are judged by CERT_URL_IPV4_TABLE: the IANA IPv4
+     *    Special-Purpose Address Registry entries, plus multicast
+     *    (224.0.0.0/4). An address that matches no entry is accepted.
+     *
+     * In both tables the most specific matching prefix decides, so a block
+     * the registry marks globally reachable inside a refused parent block
+     * (for example 192.0.0.9/32 inside 192.0.0.0/24) is accepted. Prefixes
+     * are compared bit by bit on the inet_pton() bytes.
+     *
+     * @param string $ip
+     * @return null|string The address to connect to (canonical text form),
+     *                     or null when the address is refused.
+     */
+    private static function publicDialAddress($ip)
+    {
+        if (! is_string($ip) || $ip === '') {
+            return null;
+        }
+        $binary = @inet_pton($ip);
+        if ($binary === false) {
+            return null;
+        }
+        if (strlen($binary) === 4) {
+            return self::addressAllowed($binary, self::CERT_URL_IPV4_TABLE) ? inet_ntop($binary) : null;
+        }
+        if (strlen($binary) !== 16) {
+            return null;
         }
 
-        if ($ip === false
-            || ! filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
-            return false;
+        $zero12 = str_repeat("\x00", 12);
+        /* Rule 1. */
+        if ($binary === $zero12."\x00\x00\x00\x00" || $binary === $zero12."\x00\x00\x00\x01") {
+            return null;
         }
-        /* PHP's reserved-range flag misses CGNAT (100.64.0.0/10). */
-        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
-            $long = ip2long($ip);
-            if ($long !== false && ($long & 0xffc00000) === (ip2long('100.64.0.0') & 0xffc00000)) {
-                return false;
+        /* Rule 2. */
+        $prefix = substr($binary, 0, 12);
+        if ($prefix === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff" || $prefix === $zero12) {
+            $v4 = substr($binary, 12);
+            return self::addressAllowed($v4, self::CERT_URL_IPV4_TABLE) ? inet_ntop($v4) : null;
+        }
+        /* Rule 3. */
+        if (! self::prefixMatches($binary, "\x20", 3)) {
+            return null;
+        }
+        return self::addressAllowed($binary, self::CERT_URL_IPV6_TABLE) ? inet_ntop($binary) : null;
+    }
+
+    /**
+     * Apply a CIDR table: the most specific matching entry decides, and an
+     * address that matches no entry is allowed.
+     *
+     * @param string $binary Address bytes from inet_pton().
+     * @param array $table
+     * @return bool
+     */
+    private static function addressAllowed($binary, array $table)
+    {
+        $bestLength = -1;
+        $allowed = true;
+        foreach ($table as $entry) {
+            list($network, $length) = explode('/', $entry[0]);
+            $length = (int) $length;
+            if ($length <= $bestLength) {
+                continue;
+            }
+            $networkBinary = inet_pton($network);
+            if ($networkBinary === false || strlen($networkBinary) !== strlen($binary)) {
+                continue;
+            }
+            if (self::prefixMatches($binary, $networkBinary, $length)) {
+                $bestLength = $length;
+                $allowed = $entry[1];
             }
         }
-        return true;
+        return $allowed;
+    }
+
+    /**
+     * True when the first $length bits of $binary equal those of $network.
+     *
+     * @param string $binary
+     * @param string $network
+     * @param int $length
+     * @return bool
+     */
+    private static function prefixMatches($binary, $network, $length)
+    {
+        $bytes = intdiv($length, 8);
+        $bits = $length % 8;
+        if ($bytes > 0 && strncmp($binary, $network, $bytes) !== 0) {
+            return false;
+        }
+        if ($bits === 0) {
+            return true;
+        }
+        $mask = (0xff << (8 - $bits)) & 0xff;
+        return (ord($binary[$bytes]) & $mask) === (ord($network[$bytes]) & $mask);
     }
 
     /**

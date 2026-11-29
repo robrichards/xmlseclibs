@@ -142,6 +142,8 @@ Bug Fixes:
   allow_file_scheme, the URL and host restrictions, redirect handling and the
   timeout are unchanged. A certificate response larger than 1 MiB that was
   accepted before is now rejected.
+- Updated destination-address checks for remote certificate downloads and
+  corrected the HTTP Host header for IPv6 literals and non-default ports.
 - Reject a symmetric key shorter than the algorithm requires when the key
   is used (AES-128: 16 bytes, AES-192: 24, AES-256: 32, TripleDES: 24,
   for CBC and GCM). Encryption names the short key; decryption uses the
