@@ -44,5 +44,5 @@ try {
 }
 ?>
 --EXPECTF--
-DOCTYPE: Decrypted XML must not contain a DOCTYPE
+DOCTYPE: Failure decrypting Data
 CLEAN: ok

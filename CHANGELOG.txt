@@ -175,6 +175,15 @@ Bug Fixes:
   copied onto the inner context and does not affect decryption.
 - Updated the verifyDocument() example to check the verified signature's
   position before reading assertion values.
+- Ciphertext-dependent failures during XML replacement now raise
+  Exception(XMLSecurityKey::DECRYPTION_FAILURE). This applies to
+  XMLSecEnc::decryptNode() with $replace true and Type Element or Content,
+  and covers cipher and padding failures in the built-in XMLSecurityKey,
+  decrypted data that is not well-formed XML or does not fit the Type, a
+  DOCTYPE in the decrypted data, and errors while inserting the decrypted
+  nodes. The exception has no previous exception, and the document is left
+  unchanged. Exceptions thrown by a custom decryptData() implementation
+  propagate unchanged. This applies in legacy mode as well.
 
 BREAKING CHANGES:
 - An EncryptedKey requires a key transport algorithm (RSA-1.5, RSA-OAEP,
@@ -340,6 +349,15 @@ BREAKING CHANGES:
   encryptKey() is unchanged. Senders should encrypt the XML content with
   AES-GCM and wrap the AES key with RSA-OAEP in an EncryptedKey. See the
   README section "EncryptedData encrypted directly with RSA-1.5".
+- XMLSecEnc::decryptNode() with $replace true and Type Element or Content
+  throws "Failure decrypting Data" (XMLSecurityKey::DECRYPTION_FAILURE)
+  where it previously threw "Error parsing decrypted XML" or "Decrypted XML
+  must not contain a DOCTYPE". The checks for a missing parent or owner
+  document now run before decryption. Errors for the key, the algorithm
+  policy, a missing CipherValue and
+  XMLSecurityKey::DIRECT_RSA15_DECRYPTION_UNSUPPORTED keep their messages,
+  and exceptions thrown by a custom decryptData() implementation propagate
+  unchanged. decryptNode() with $replace false is unchanged.
 
 Compatibility:
 - omit_uri on a nested element now throws an Exception before a Reference
@@ -358,6 +376,8 @@ Notes:
   read only the selected application children from a returned node that
   still contains the Signature element and its descendants. The 3.1 to
   4.0 upgrade notes record this return value.
+- The README decryption example accepts only an EncryptedData Type of
+  XMLSecEnc::Element or XMLSecEnc::Content before calling decryptNode().
 
 14, Nov 2026, 4.0.2
 Bug Fixes:

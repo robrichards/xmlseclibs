@@ -513,6 +513,26 @@ class XMLSecEnc
      * If $replace is true, we will insert the decrypted element(s) into the
      * document, and return the decrypted element(s).
      *
+     * With $replace true and $this->type set to Element or Content, the
+     * built-in decryption and the library's XML replacement report a failure
+     * that depends on the ciphertext with one public exception: Exception
+     * with the message XMLSecurityKey::DECRYPTION_FAILURE and no previous
+     * exception. This covers a cipher or padding failure in the built-in
+     * XMLSecurityKey, decrypted data that is not well-formed XML or does not
+     * fit the Type, a DOCTYPE in the decrypted data, and an error while
+     * inserting the decrypted nodes. The document is left unchanged when this
+     * happens. Errors from a missing key, the algorithm policy, the node to
+     * decrypt (no node, no parent, no CipherValue), key loading and
+     * XMLSecurityKey::DIRECT_RSA15_DECRYPTION_UNSUPPORTED keep their own
+     * messages. An exception thrown by a custom decryptData() implementation
+     * (a key subclass) propagates unchanged; data it returns goes through the
+     * same XML replacement and its failures.
+     *
+     * With a missing or unknown Type, $replace true returns the decrypted
+     * bytes as a string, as $replace false does. Callers that want the bytes
+     * should pass $replace false; callers that expect parsed XML should check
+     * that the Type is Element or Content first.
+     *
      * @param XMLSecurityKey $objKey  The decryption key that should be used when decrypting the node.
      * @param boolean        $replace Whether we should replace the encrypted node in the XML document with the decrypted data. The default is true.
      *
@@ -535,85 +555,141 @@ class XMLSecEnc
         }
 
         $encryptedData = $this->getCipherValue();
-        if ($encryptedData) {
-            if ($objKey->getAlgorithm() === XMLSecurityKey::RSA_1_5 && self::isEncryptedKeyNode($rawNode)) {
-                /*
-                 * RSA-1.5 EncryptedKey. The dispatch sets the EncryptedKey
-                 * context on the key, so this works the same when it runs
-                 * inside a direct-data dispatch on the same key.
-                 */
-                $decrypted = $objKey->decryptEncryptedKeyData($encryptedData);
-            } elseif ($objKey->getAlgorithm() === XMLSecurityKey::RSA_1_5) {
-                /*
-                 * EncryptedData encrypted directly with an RSA-1.5 key. Every
-                 * input that reaches the built-in direct RSA-1.5 decryption
-                 * path gets the same capability error
-                 * (DIRECT_RSA15_DECRYPTION_UNSUPPORTED) before key loading
-                 * or RSA decryption. getCipherValue() above has already run,
-                 * so malformed XML or a missing CipherValue can still fail
-                 * earlier. The call reaches the key's decryptData(), so a
-                 * provider override can handle the operation itself.
-                 */
-                $decrypted = $objKey->decryptDirectEncryptedData($encryptedData);
-            } else {
-                $decrypted = $objKey->decryptData($encryptedData);
-            }
-            if (! is_string($decrypted)) {
-                throw new Exception('Failure decrypting Data');
-            }
-            if ($replace) {
-                switch ($this->type) {
-                    case (self::Element):
-                        if ($rawNode->nodeType == XML_DOCUMENT_NODE) {
-                            return self::parseDecryptedXML($decrypted);
-                        }
-                        $ownerDoc = $rawNode->ownerDocument;
-                        if ($ownerDoc === null) {
-                            throw new Exception('Error parsing decrypted XML');
-                        }
-                        $nodes = self::parseDecryptedInContext($decrypted, $rawNode->parentNode, true);
-                        $elements = array_values(array_filter($nodes, function ($n) { return $n instanceof DOMElement; }));
-                        foreach ($nodes as $n) {
-                            if ($n instanceof DOMCharacterData && ! $n instanceof DOMComment && trim($n->data) !== '') {
-                                throw new Exception('Error parsing decrypted XML');
-                            }
-                        }
-                        if (count($elements) !== 1) {
-                            throw new Exception('Error parsing decrypted XML');
-                        }
-                        if ($rawNode->parentNode === null) {
-                            throw new Exception('Cannot replace node without a parent');
-                        }
-                        $importEnc = self::graft($ownerDoc, $elements[0], $rawNode->parentNode, $rawNode);
-                        $rawNode->parentNode->removeChild($rawNode);
-                        return $importEnc;
-                    case (self::Content):
-                        if ($rawNode instanceof DOMDocument) {
-                            $doc = $rawNode;
-                        } else {
-                            $doc = $rawNode->ownerDocument;
-                        }
-                        if (! $doc instanceof DOMDocument) {
-                            throw new Exception('Cannot resolve owner document for decryption');
-                        }
-                        $parent = $rawNode->parentNode;
-                        if ($parent === null) {
-                            throw new Exception('Cannot replace node without a parent');
-                        }
-                        foreach (self::parseDecryptedInContext($decrypted, $parent) as $child) {
-                            self::graft($doc, $child, $parent, $rawNode);
-                        }
-                        $parent->removeChild($rawNode);
-                        return $parent;
-                    default:
-                        return $decrypted;
-                }
-            } else {
-                return $decrypted;
-            }
-        } else {
+        if (! $encryptedData) {
             throw new Exception("Cannot locate encrypted data");
         }
+
+        /*
+         * Check where the decrypted nodes will go before decrypting, so these
+         * errors do not depend on the ciphertext.
+         */
+        $insertType = null;
+        if ($replace && ($this->type === self::Element || $this->type === self::Content)) {
+            $insertType = $this->type;
+            self::assertReplaceTarget($rawNode, $insertType);
+        }
+
+        if ($objKey->getAlgorithm() === XMLSecurityKey::RSA_1_5 && self::isEncryptedKeyNode($rawNode)) {
+            /*
+             * RSA-1.5 EncryptedKey. The dispatch sets the EncryptedKey
+             * context on the key, so this works the same when it runs
+             * inside a direct-data dispatch on the same key.
+             */
+            $decrypted = $objKey->decryptEncryptedKeyData($encryptedData);
+        } elseif ($objKey->getAlgorithm() === XMLSecurityKey::RSA_1_5) {
+            /*
+             * EncryptedData encrypted directly with an RSA-1.5 key. Every
+             * input that reaches the built-in direct RSA-1.5 decryption
+             * path gets the same capability error
+             * (DIRECT_RSA15_DECRYPTION_UNSUPPORTED) before key loading
+             * or RSA decryption. getCipherValue() above has already run,
+             * so malformed XML or a missing CipherValue can still fail
+             * earlier. The call reaches the key's decryptData(), so a
+             * provider override can handle the operation itself.
+             */
+            $decrypted = $objKey->decryptDirectEncryptedData($encryptedData);
+        } else {
+            $decrypted = $objKey->decryptData($encryptedData);
+        }
+        if (! is_string($decrypted)) {
+            throw new Exception(XMLSecurityKey::DECRYPTION_FAILURE);
+        }
+        if ($insertType === null) {
+            return $decrypted;
+        }
+
+        /*
+         * Failures while parsing and inserting the decrypted data are all
+         * reported the same way, with no previous exception. graft() records
+         * each top-level copy as soon as it is inserted, before its
+         * descendants, so a copy that is only partly built is removed too.
+         */
+        $inserted = array();
+        $previous = libxml_use_internal_errors(true);
+        try {
+            return self::insertDecrypted($rawNode, $insertType, $decrypted, $inserted);
+        } catch (\Throwable $e) {
+            foreach ($inserted as $node) {
+                if ($node->parentNode !== null) {
+                    $node->parentNode->removeChild($node);
+                }
+            }
+            throw new Exception(XMLSecurityKey::DECRYPTION_FAILURE);
+        } finally {
+            libxml_clear_errors();
+            libxml_use_internal_errors($previous);
+        }
+    }
+
+    /**
+     * Check that the decrypted data of $rawNode can be put in place for
+     * $type (Element or Content). Called before decryption.
+     *
+     * @param DOMNode $rawNode
+     * @param string $type
+     * @return void
+     * @throws Exception
+     */
+    private static function assertReplaceTarget(DOMNode $rawNode, $type)
+    {
+        if ($type === self::Element && $rawNode->nodeType == XML_DOCUMENT_NODE) {
+            return;
+        }
+        $doc = ($rawNode instanceof DOMDocument) ? $rawNode : $rawNode->ownerDocument;
+        if (! $doc instanceof DOMDocument) {
+            throw new Exception('Cannot resolve owner document for decryption');
+        }
+        if ($rawNode->parentNode === null) {
+            throw new Exception('Cannot replace node without a parent');
+        }
+    }
+
+    /**
+     * Parse $decrypted and put it in place of $rawNode. Nodes inserted into
+     * the document are added to $inserted so the caller can remove them if
+     * this throws.
+     *
+     * @param DOMNode $rawNode
+     * @param string $type Element or Content
+     * @param string $decrypted
+     * @param DOMNode[] $inserted
+     * @return DOMNode|DOMDocument
+     * @throws Exception
+     */
+    private static function insertDecrypted(DOMNode $rawNode, $type, $decrypted, array &$inserted)
+    {
+        $parent = $rawNode->parentNode;
+        if ($type === self::Element) {
+            if ($rawNode->nodeType == XML_DOCUMENT_NODE) {
+                return self::parseDecryptedXML($decrypted);
+            }
+            $nodes = self::parseDecryptedInContext($decrypted, $parent, true);
+            $elements = array_values(array_filter($nodes, function ($n) { return $n instanceof DOMElement; }));
+            foreach ($nodes as $n) {
+                if ($n instanceof DOMCharacterData && ! $n instanceof DOMComment && trim($n->data) !== '') {
+                    throw new Exception('Error parsing decrypted XML');
+                }
+            }
+            if (count($elements) !== 1) {
+                throw new Exception('Error parsing decrypted XML');
+            }
+            $ownerDoc = $rawNode->ownerDocument;
+            if (! $ownerDoc instanceof DOMDocument || $parent === null) {
+                throw new Exception('Error parsing decrypted XML');
+            }
+            $importEnc = self::graft($ownerDoc, $elements[0], $parent, $rawNode, $inserted);
+            $parent->removeChild($rawNode);
+            return $importEnc;
+        }
+        $doc = ($rawNode instanceof DOMDocument) ? $rawNode : $rawNode->ownerDocument;
+        if (! $doc instanceof DOMDocument || $parent === null) {
+            throw new Exception('Error parsing decrypted XML');
+        }
+        foreach (self::parseDecryptedInContext($decrypted, $parent) as $child) {
+            self::graft($doc, $child, $parent, $rawNode, $inserted);
+        }
+        $parent->removeChild($rawNode);
+        return $parent;
     }
 
     /**
@@ -853,15 +929,19 @@ class XMLSecEnc
      * @param DOMNode $src
      * @param DOMNode $parent
      * @param DOMNode|null $before
+     * @param DOMNode[]|null $inserted receives the copy inserted under $parent
      * @return DOMNode
      */
-    private static function graft(DOMDocument $doc, DOMNode $src, DOMNode $parent, $before = null)
+    private static function graft(DOMDocument $doc, DOMNode $src, DOMNode $parent, $before = null, ?array &$inserted = null)
     {
         $copy = $doc->importNode($src, false);
         if ($before !== null) {
             $parent->insertBefore($copy, $before);
         } else {
             $parent->appendChild($copy);
+        }
+        if ($inserted !== null) {
+            $inserted[] = $copy;
         }
         foreach ($src->childNodes as $child) {
             self::graft($doc, $child, $copy);
@@ -879,28 +959,20 @@ class XMLSecEnc
      */
     private static function parseDecryptedInContext($xml, $context, $elementMode = false)
     {
-        $original = $xml;
-        try {
-            if ($elementMode && preg_match('/^(?:\xEF\xBB\xBF)?<\?xml\s/', $xml)) {
-                /* A declaration cannot sit inside the wrapper. Parse the payload once on its own
-                 * (this honours a declared encoding and rejects a DOCTYPE, as before) and carry on
-                 * with its UTF-8 serialization without the declaration. */
-                $standalone = self::parseDecryptedXML($xml);
-                $xml = $standalone->saveXML($standalone->documentElement);
-            }
-            $decl = '';
-            foreach (self::inScopeNamespaces($context) as $prefix => $uri) {
-                $decl .= ' ' . ($prefix === '' ? 'xmlns' : 'xmlns:' . $prefix) . '="'
-                    . htmlspecialchars($uri, ENT_QUOTES | ENT_XML1, 'UTF-8') . '"';
-            }
-            $tmp = self::parseDecryptedXML('<xmlenc-ctx' . $decl . '>' . $xml . '</xmlenc-ctx>');
-        } catch (Exception $e) {
-            /* A DOCTYPE is not well-formed inside the wrapper; keep reporting it as before. */
-            if (preg_match('/<!DOCTYPE/i', $original)) {
-                throw new Exception('Decrypted XML must not contain a DOCTYPE');
-            }
-            throw $e;
+        if ($elementMode && preg_match('/^(?:\xEF\xBB\xBF)?<\?xml\s/', $xml)) {
+            /* A declaration cannot sit inside the wrapper. Parse the payload once on its own
+             * (this honours a declared encoding and rejects a DOCTYPE, as before) and carry on
+             * with its UTF-8 serialization without the declaration. */
+            $standalone = self::parseDecryptedXML($xml);
+            $xml = $standalone->saveXML($standalone->documentElement);
         }
+        $decl = '';
+        foreach (self::inScopeNamespaces($context) as $prefix => $uri) {
+            $decl .= ' ' . ($prefix === '' ? 'xmlns' : 'xmlns:' . $prefix) . '="'
+                . htmlspecialchars($uri, ENT_QUOTES | ENT_XML1, 'UTF-8') . '"';
+        }
+        /* A DOCTYPE is not well-formed inside the wrapper, so it fails to parse here. */
+        $tmp = self::parseDecryptedXML('<xmlenc-ctx' . $decl . '>' . $xml . '</xmlenc-ctx>');
         return iterator_to_array($tmp->documentElement->childNodes, false);
     }
 
