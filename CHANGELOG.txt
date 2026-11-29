@@ -29,6 +29,12 @@ Bug Fixes:
   produced by an older serializer that omitted an explicit xmlns="" cannot
   indicate that the element had no namespace and takes the parent's default
   namespace.
+- XMLSecEnc::decryptNode() with Type Element again replaces decrypted data
+  that starts with a byte order mark (UTF-8, UTF-16LE, UTF-16BE) or with an
+  XML declaration in UTF-16, as 4.0.2 did. Such data is parsed on its own,
+  with the same rules as before (a DOCTYPE is rejected), and its document
+  element is placed in the parent's namespace context as UTF-8. Other
+  Element data is parsed as before. This applies in legacy mode as well.
 - Encrypted Element data now carries its in-scope namespace declarations,
   and xmlns="" is written where needed, so decryptors that do not parse in
   context restore the same namespaces.
