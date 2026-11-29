@@ -54,6 +54,7 @@ This release requires PHP 8.3 or later (4.0.x required PHP 8.0 or later) and php
 - `add509Cert()` checks every address that a certificate URL host resolves to, in default and legacy mode, and opens nothing if any address is refused. The host is resolved only by A/AAAA lookups through PHP's `dns_get_record()`. An alias (CNAME) is followed, with up to eight additional lookups for CNAME-only answers, to its final addresses, all of which are checked; the connection then goes to one of them. The URL's host name stays in the `Host` header, including a trailing dot when the URL has one; TLS verification and SNI use that host name with one trailing dot removed. If a lookup fails, an alias loops or is too deep, or no address is found, the fetch is refused. IPv4 addresses in the IANA IPv4 Special-Purpose Address Registry blocks that are not globally reachable, and multicast, are refused. IPv6 addresses must be in the global-unicast range `2000::/3`, outside the IANA IPv6 Special-Purpose Address Registry blocks that are not globally reachable; 6to4 (`2002::/16`), Teredo (`2001::/32`) and the standard NAT64 prefixes (`64:ff9b::/96`, `64:ff9b:1::/48`) are refused. IPv4-mapped and IPv4-compatible IPv6 addresses are judged by, and connected to through, their embedded IPv4 address. A NAT64 prefix that a network places inside its own global-unicast space cannot be identified by these checks. If your DNS64 service uses a blocked translation prefix, fetch the certificate through your application's trusted transport and pass its contents to xmlseclibs.
 - The `Host` header of a certificate download keeps a non-default port and brackets IPv6 literals. For a host name, the server certificate is verified against that name, which is also sent as SNI. For an IP-literal URL, the server certificate is verified against the IP address and no SNI is sent.
 - `xmlenc11#rsa-oaep` ciphertext written with SHA-256/MGF1-SHA256 where those parameters were omitted from the XML does not decrypt through default key resolution. See [RSA-OAEP parameters and compatibility](#rsa-oaep-parameters-and-compatibility) for regeneration or explicit key configuration with `setOAEPParameters()`.
+- The built-in `XMLSecurityKey` no longer decrypts an `EncryptedData` encrypted directly with an RSA-1.5 key (no `EncryptedKey`), including documents produced by 3.1.x, even with the RSA-1.5 opt-in or `enableLegacyMode()`. Direct RSA-1.5 encryption with `encryptNode()` or `encryptReferences()` requires `allowRSA15KeyTransport = true`. RSA-1.5 `EncryptedKey` decryption is unchanged. See [EncryptedData encrypted directly with RSA-1.5](#encrypteddata-encrypted-directly-with-rsa-15).
 
 See [Legacy mode](#legacy-mode) for `enableLegacyMode()` in 5.0.
 
@@ -200,6 +201,8 @@ These items landed in 4.0 and still apply. Items introduced in 5.0 are listed in
 
 ## Legacy mode
 `$dsig->enableLegacyMode()` / `$enc->enableLegacyMode()` restores **DOCTYPE (verify), XPath transforms on the low-level verify path (at most one per reference), SHA-1 signature/digest algorithms (verify), RSA-1.5, and CBC data decryption** only (DSA signatures are not supported; on the signature side it adds rsa-sha1, hmac-sha1 and the sha1 digest to `allowedSignatureAlgorithms` / `allowedDigestAlgorithms`; on the encryption side it sets `allowRSA15KeyTransport`, adds RSA-1.5 to `allowedKeyAlgorithms`, and adds `LEGACY_DATA_ALGORITHMS` — AES-CBC and TripleDES-CBC — to `allowedDataAlgorithms`; assigning any of these lists afterwards replaces it, so call `enableLegacyMode()` after configuring them). A previous `null` assignment still needs an edit, even if the next line calls `enableLegacyMode()`; for the standard legacy profile, remove the assignment and call it on the default configuration. That call enables several compatibility settings at once, so if only one additional algorithm is needed, widen just that list instead. See [Migrating null algorithm allowlists](#migrating-null-algorithm-allowlists). It does **not** undo the transforms `verifyDocument()` accepts, algorithm/key binding, uniform decrypt errors, decrypted-XML DOCTYPE rejection, Reference fail-closed behavior, SSRF rules, or the PHP/phpseclib requirements.
+
+`enableLegacyMode()` does not restore decryption of an `EncryptedData` encrypted directly with RSA-1.5; see [EncryptedData encrypted directly with RSA-1.5](#encrypteddata-encrypted-directly-with-rsa-15).
 
 **Migration tip:** Prefer `verifyDocument()` with a pinned key. Use legacy mode only while updating peers.
 
@@ -413,6 +416,47 @@ parameters using trusted out-of-band information. Do not rewrite incoming
 signed XML or guess hashes by retrying decryption. There is no automatic
 fallback; cryptographic failures retain the uniform `Failure decrypting Data`
 message, and algorithm policies and RSA-1.5 restrictions remain in effect.
+
+## EncryptedData encrypted directly with RSA-1.5
+
+An `EncryptedData` whose `EncryptionMethod` is RSA-1.5 and that has no
+`EncryptedKey` holds the XML content itself as the RSA-1.5 plaintext. In 5.0
+the built-in `XMLSecurityKey` does not decrypt it, in any mode:
+
+* With RSA-1.5 not enabled, `decryptNode()` throws the existing RSA-1.5
+  policy exception (`RSA-1.5 key transport is disabled ...`), as before.
+* With `allowRSA15KeyTransport = true` and RSA-1.5 in `allowedKeyAlgorithms`,
+  or with `enableLegacyMode()`, `decryptNode()` throws an exception whose
+  message starts with `XMLSecurityKey::DIRECT_RSA15_DECRYPTION_UNSUPPORTED`.
+  `enableLegacyMode()` does not restore this read path. Every input that
+  reaches the built-in direct RSA-1.5 decryption path gets the same
+  capability error before key loading or RSA decryption. Malformed XML or a
+  missing CipherValue can still fail earlier, and a provider override can
+  handle the operation itself (see **Existing documents** below).
+* RSA-1.5 `EncryptedKey` decryption, and calls to `decryptData()` outside
+  `decryptNode()`, are unchanged.
+
+**Senders:** encrypt the XML content with AES-GCM and wrap the AES key with
+RSA-OAEP in an EncryptedKey (`encryptKey()` with an `XMLSecurityKey::RSA_OAEP`
+or `RSA_OAEP_MGF1P` key, then `encryptNode()` with the AES-GCM session key).
+
+`encryptNode()` and `encryptReferences()` with an RSA-1.5 key require
+`$objenc->allowRSA15KeyTransport = true;` (`enableLegacyMode()` sets it);
+otherwise they throw an exception whose message starts with
+`XMLSecEnc::DIRECT_RSA15_ENCRYPTION_DISABLED` before the template or the
+document is changed. The opt-in is send-only compatibility for a peer that
+requires this format, such as 3.1.x, during its migration: the built-in key
+implementation cannot decrypt the result. `encryptKey()` is unchanged.
+
+**Existing documents:** ask the sender to re-encrypt them in the format
+above. If that is not possible, convert the archive in an isolated,
+controlled process with a suitable provider-backed reader: an
+`XMLSecurityKey` subclass that overrides `decryptData()` and performs the
+RSA-1.5 decryption with a provider you have chosen for this purpose.
+`decryptNode()` calls the override and uses its result; an override that
+calls `parent::decryptData()` gets the exception above. Re-encrypt the
+converted content in the format above, and do not use that reader for
+incoming documents.
 
 
 ## How to Install

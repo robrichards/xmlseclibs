@@ -66,6 +66,12 @@ class XMLSecEnc
     const XMLENCNS = 'http://www.w3.org/2001/04/xmlenc#';
     const XMLENC11NS = 'http://www.w3.org/2009/xmlenc11#';
 
+    /**
+     * Stable prefix of the exception encryptNode() and encryptReferences()
+     * throw for an RSA-1.5 key when $allowRSA15KeyTransport is false.
+     */
+    const DIRECT_RSA15_ENCRYPTION_DISABLED = 'Direct RSA-1.5 encryption of EncryptedData is disabled';
+
     /** Maximum depth of EncryptedKey/RetrievalMethod resolution (DoS protection). */
     const MAX_KEYINFO_DEPTH = 10;
 
@@ -154,6 +160,14 @@ class XMLSecEnc
      * otherwise mount a Bleichenbacher adaptive chosen-ciphertext attack against
      * the private key. Set to true only for legacy interoperability, ideally
      * behind additional oracle protections.
+     *
+     * It also enables encryptNode() and encryptReferences() with an RSA-1.5
+     * key, which encrypts the content directly with RSA-1.5 (no EncryptedKey).
+     * That is send-only compatibility for a peer that requires it, such as
+     * xmlseclibs 3.1.x: the built-in XMLSecurityKey cannot decrypt the result,
+     * whatever this flag is set to (see
+     * XMLSecurityKey::DIRECT_RSA15_DECRYPTION_UNSUPPORTED). encryptKey() does
+     * not depend on this flag.
      * @var bool
      */
     public $allowRSA15KeyTransport = false;
@@ -209,6 +223,13 @@ class XMLSecEnc
      * This does NOT undo checks that are always enforced (uniform decryption
      * error messages, DOCTYPE rejection in decrypted XML, EncryptedKey
      * recursion depth bound, ISO 10126 pad-length validation).
+     *
+     * Setting $allowRSA15KeyTransport also permits direct RSA-1.5 encryption
+     * in encryptNode() (send-only). It does not restore decryption of
+     * EncryptedData encrypted directly with RSA-1.5: the built-in key
+     * implementation does not support it (see
+     * XMLSecurityKey::DIRECT_RSA15_DECRYPTION_UNSUPPORTED). RSA-1.5
+     * EncryptedKey decryption is enabled as before.
      *
      * @return $this
      */
@@ -289,6 +310,7 @@ class XMLSecEnc
             throw new Exception('Invalid Key');
         }
         KeyTransportAlgorithms::assertEncryptionAlgorithm($objKey);
+        $this->assertDirectEncryptionAllowed($objKey);
         if ($this->encdoc === null) {
             throw new Exception('Encryption template has not been initialized');
         }
@@ -421,6 +443,7 @@ class XMLSecEnc
         }
         /* Reject a non-encryption key before any reference template is selected. */
         KeyTransportAlgorithms::assertEncryptionAlgorithm($objKey);
+        $this->assertDirectEncryptionAllowed($objKey);
 
         $curRawNode = $this->rawNode;
         $curType = $this->type;
@@ -513,7 +536,28 @@ class XMLSecEnc
 
         $encryptedData = $this->getCipherValue();
         if ($encryptedData) {
-            $decrypted = $objKey->decryptData($encryptedData);
+            if ($objKey->getAlgorithm() === XMLSecurityKey::RSA_1_5 && self::isEncryptedKeyNode($rawNode)) {
+                /*
+                 * RSA-1.5 EncryptedKey. The dispatch sets the EncryptedKey
+                 * context on the key, so this works the same when it runs
+                 * inside a direct-data dispatch on the same key.
+                 */
+                $decrypted = $objKey->decryptEncryptedKeyData($encryptedData);
+            } elseif ($objKey->getAlgorithm() === XMLSecurityKey::RSA_1_5) {
+                /*
+                 * EncryptedData encrypted directly with an RSA-1.5 key. Every
+                 * input that reaches the built-in direct RSA-1.5 decryption
+                 * path gets the same capability error
+                 * (DIRECT_RSA15_DECRYPTION_UNSUPPORTED) before key loading
+                 * or RSA decryption. getCipherValue() above has already run,
+                 * so malformed XML or a missing CipherValue can still fail
+                 * earlier. The call reaches the key's decryptData(), so a
+                 * provider override can handle the operation itself.
+                 */
+                $decrypted = $objKey->decryptDirectEncryptedData($encryptedData);
+            } else {
+                $decrypted = $objKey->decryptData($encryptedData);
+            }
             if (! is_string($decrypted)) {
                 throw new Exception('Failure decrypting Data');
             }
@@ -1177,6 +1221,26 @@ class XMLSecEnc
             }
             $mgf->setAttribute('Algorithm', $params['mgf']);
             $encMethod->appendChild($mgf);
+        }
+    }
+
+    /**
+     * Direct RSA-1.5 encryption of an EncryptedData (no EncryptedKey) requires
+     * $allowRSA15KeyTransport. Called before encryptNode() or
+     * encryptReferences() changes a template or the caller's document.
+     *
+     * @param XMLSecurityKey $objKey
+     * @return void
+     * @throws Exception
+     */
+    private function assertDirectEncryptionAllowed(XMLSecurityKey $objKey)
+    {
+        if ($objKey->getAlgorithm() === XMLSecurityKey::RSA_1_5 && ! $this->allowRSA15KeyTransport) {
+            throw new Exception(
+                self::DIRECT_RSA15_ENCRYPTION_DISABLED
+                . '; set allowRSA15KeyTransport = true to opt in for a peer that requires it.'
+                . ' The built-in key implementation cannot decrypt the result'
+            );
         }
     }
 
