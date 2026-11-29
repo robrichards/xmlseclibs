@@ -55,6 +55,7 @@ This release requires PHP 8.3 or later (4.0.x required PHP 8.0 or later) and php
 - The `Host` header of a certificate download keeps a non-default port and brackets IPv6 literals. For a host name, the server certificate is verified against that name, which is also sent as SNI. For an IP-literal URL, the server certificate is verified against the IP address and no SNI is sent.
 - `xmlenc11#rsa-oaep` ciphertext written with SHA-256/MGF1-SHA256 where those parameters were omitted from the XML does not decrypt through default key resolution. See [RSA-OAEP parameters and compatibility](#rsa-oaep-parameters-and-compatibility) for regeneration or explicit key configuration with `setOAEPParameters()`.
 - The built-in `XMLSecurityKey` no longer decrypts an `EncryptedData` encrypted directly with an RSA-1.5 key (no `EncryptedKey`), including documents produced by 3.1.x, even with the RSA-1.5 opt-in or `enableLegacyMode()`. Direct RSA-1.5 encryption with `encryptNode()` or `encryptReferences()` requires `allowRSA15KeyTransport = true`. RSA-1.5 `EncryptedKey` decryption is unchanged. See [EncryptedData encrypted directly with RSA-1.5](#encrypteddata-encrypted-directly-with-rsa-15).
+- `decryptNode()` with `$replace = true` and a Type of `XMLSecEnc::Element` or `XMLSecEnc::Content` reports failures that depend on the ciphertext, in the built-in decryption and in the library's XML replacement, with one public exception: `Exception` with the message `XMLSecurityKey::DECRYPTION_FAILURE` ("Failure decrypting Data"). This includes decrypted data that is not well-formed XML or contains a DOCTYPE, which previously threw "Error parsing decrypted XML" or "Decrypted XML must not contain a DOCTYPE". The document is left unchanged. Undoing a partial replacement uses the document's own DOM methods, so a registered node class that also refuses those calls can still leave the document changed. Errors for the key, the algorithm policy, the node to decrypt and the direct RSA-1.5 restriction keep their messages, and exceptions thrown by a custom `decryptData()` implementation propagate unchanged. `$replace = false` is unchanged. This also applies in legacy mode.
 
 See [Legacy mode](#legacy-mode) for `enableLegacyMode()` in 5.0.
 
@@ -318,7 +319,14 @@ if (! $encData) {
     throw new Exception('Cannot locate EncryptedData');
 }
 $objenc->setNode($encData);
-$objenc->type = $encData->getAttribute('Type');
+// Accept only the two types that decryptNode() parses as XML. With any
+// other value, or no Type at all, decryptNode() returns the decrypted bytes
+// as a string. To get the bytes, call decryptNode($objKey, false) instead.
+$type = $encData->getAttribute('Type');
+if ($type !== XMLSecEnc::Element && $type !== XMLSecEnc::Content) {
+    throw new Exception('Unexpected EncryptedData Type');
+}
+$objenc->type = $type;
 
 // Resolve the session key. locateKey() reads the data algorithm from the
 // document; locateKeyInfo() finds the EncryptedKey.
@@ -340,6 +348,11 @@ if ($objKeyInfo = $objenc->locateKeyInfo($objKey)) {
 // if (empty($objKey->key)) { $objKey->loadKey($sharedSecretBytes); }
 
 // Decrypted content is returned; a DOCTYPE in the plaintext is rejected.
+// A failure that depends on the ciphertext, including decrypted data that is
+// not well-formed XML, throws an Exception with the message
+// XMLSecurityKey::DECRYPTION_FAILURE and leaves $doc unchanged. Undoing a
+// partial replacement uses the document's own DOM methods, so a registered
+// node class that also refuses those calls can still leave $doc changed.
 $decrypted = $objenc->decryptNode($objKey, true);
 ```
 

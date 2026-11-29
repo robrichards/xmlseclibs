@@ -55,9 +55,9 @@ element xmlns="": ok
 content prefix: ok urn:test
 xml declaration: ok urn:test
 xml declaration latin1: ok urn:test
-xml declaration (content): Error parsing decrypted XML
-two elements: Error parsing decrypted XML
-trailing text: Error parsing decrypted XML
-doctype: Decrypted XML must not contain a DOCTYPE
-doctype (content): Decrypted XML must not contain a DOCTYPE
-wrapper escape: Error parsing decrypted XML
+xml declaration (content): Failure decrypting Data
+two elements: Failure decrypting Data
+trailing text: Failure decrypting Data
+doctype: Failure decrypting Data
+doctype (content): Failure decrypting Data
+wrapper escape: Failure decrypting Data
