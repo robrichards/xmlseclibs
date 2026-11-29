@@ -146,7 +146,9 @@ Bug Fixes:
   corrected the HTTP Host header for IPv6 literals and non-default ports.
 - A certificate URL host name is resolved only by A/AAAA lookups. An alias
   (CNAME) is followed, with up to eight additional lookups for CNAME-only
-  answers, to its final addresses, and all of them are checked. The
+  answers, to its final addresses, and all of them are checked. On the
+  first lookup of a name without a trailing dot, a CNAME whose owner is
+  that name plus a suffix is also followed. The
   connection goes to one of the approved addresses. The URL's host name is
   kept for the Host header, including a trailing dot when the URL has one;
   TLS verification and SNI omit one trailing dot. If a lookup fails, an

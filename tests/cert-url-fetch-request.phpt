@@ -227,9 +227,37 @@ try {
         'certs.example.com' => array(cname('certs.example.com', 'edge.example.net')),
         'edge.example.net.' => dnsAnswers(array('93.184.216.34')),
     ));
+    /*
+     * A relative first lookup may receive a CNAME whose owner is the
+     * queried name plus a search suffix (certs.example.com for certs).
+     */
     runZone('CNAME_SINGLE_LABEL', 'https://certs/c.pem', array(
-        'certs' => array(cname('certs', 'edge.example.net')),
+        'certs' => array(cname('certs.example.com', 'edge.example.net')),
         'edge.example.net.' => dnsAnswers(array('93.184.216.34')),
+    ));
+    runZone('CNAME_SINGLE_LABEL_BLOCKED', 'https://certs/c.pem', array(
+        'certs' => array(cname('certs.example.com', 'edge.example.net')),
+        'edge.example.net.' => dnsAnswers(array('10.0.0.1')),
+    ));
+    runZone('CNAME_ABSOLUTE_NO_SUFFIX', 'https://certs./c.pem', array(
+        'certs.' => array(cname('certs.example.com.', 'edge.example.net')),
+        'edge.example.net.' => dnsAnswers(array('93.184.216.34')),
+    ));
+    runZone('CNAME_UNRELATED_OWNER', 'https://certs/c.pem', array(
+        'certs' => array(cname('other.example.com', 'edge.example.net')),
+        'edge.example.net.' => dnsAnswers(array('93.184.216.34')),
+    ));
+    /*
+     * When both an expanded-owner and an exact-owner CNAME are present,
+     * the exact owner is used even if it is listed second.
+     */
+    runZone('CNAME_EXACT_OVER_SUFFIX', 'https://certs/c.pem', array(
+        'certs' => array(
+            cname('certs.example.com', 'suffix-target.example.net'),
+            cname('certs', 'exact-target.example.net'),
+        ),
+        'exact-target.example.net.' => dnsAnswers(array('93.184.216.34')),
+        'suffix-target.example.net.' => dnsAnswers(array('8.8.8.8')),
     ));
     runZone('CNAME_TRAILING_DOT_OWNER_CASE', 'https://certs.example.com./c.pem', array(
         'certs.example.com.' => array(cname('Certs.Example.COM.', 'Edge.Example.NET.')),
@@ -469,6 +497,22 @@ CNAME_SINGLE_LABEL: opened=1 added=1
   peer_name: certs SNI_enabled: true verify_peer: true verify_peer_name: true
   follow_location: 0 max_redirects: 0 timeout: 10 same-for-http-and-https: true
   resolved: certs,edge.example.net.
+  legacy mode: same
+CNAME_SINGLE_LABEL_BLOCKED: opened=0 error: Certificate URL host is not allowed
+  resolved: certs,edge.example.net.
+  legacy mode: same
+CNAME_ABSOLUTE_NO_SUFFIX: opened=0 error: Unable to resolve certificate URL host
+  resolved: certs.
+  legacy mode: same
+CNAME_UNRELATED_OWNER: opened=0 error: Unable to resolve certificate URL host
+  resolved: certs
+  legacy mode: same
+CNAME_EXACT_OVER_SUFFIX: opened=1 added=1
+  dial: https://93.184.216.34:443/c.pem
+  header: Host: certs
+  peer_name: certs SNI_enabled: true verify_peer: true verify_peer_name: true
+  follow_location: 0 max_redirects: 0 timeout: 10 same-for-http-and-https: true
+  resolved: certs,exact-target.example.net.
   legacy mode: same
 CNAME_TRAILING_DOT_OWNER_CASE: opened=1 added=1
   dial: https://93.184.216.34:443/c.pem

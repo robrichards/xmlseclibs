@@ -2252,7 +2252,10 @@ class XMLSecurityDSig
      * of them are returned immediately. When it holds only an alias
      * (CNAME), the alias target is looked up as an absolute name, for up
      * to CERT_URL_MAX_ALIAS_DEPTH additional lookups. Comparison and loop
-     * detection use the lowercase name without a trailing dot. A
+     * detection use the lowercase name without a trailing dot. On the first
+     * lookup of a relative name (no trailing dot), a CNAME whose owner is
+     * that name plus a suffix is also followed, and that owner is recorded
+     * for loop detection. A
      * failed lookup, an answer with neither addresses nor an alias, a loop,
      * or too many additional lookups leave the list empty so the caller
      * refuses the fetch. There is no fallback to another resolver.
@@ -2263,6 +2266,7 @@ class XMLSecurityDSig
     private static function resolveCertUrlHost($host)
     {
         $name = strtolower($host);
+        $initialIsRelative = ($name === '' || substr($name, -1) !== '.');
         $seen = array(self::normalizeCertUrlName($name) => true);
 
         for ($depth = 0; $depth <= self::CERT_URL_MAX_ALIAS_DEPTH; $depth++) {
@@ -2276,8 +2280,11 @@ class XMLSecurityDSig
             }
 
             $ips = array();
-            $alias = null;
+            $exactAlias = null;
+            $suffixAlias = null;
+            $suffixOwner = null;
             $current = self::normalizeCertUrlName($name);
+            $allowSuffix = ($depth === 0 && $initialIsRelative);
             foreach ($records as $record) {
                 if (! is_array($record)) {
                     continue;
@@ -2288,20 +2295,32 @@ class XMLSecurityDSig
                 if (! empty($record['ipv6'])) {
                     $ips[] = $record['ipv6'];
                 }
-                if ($alias === null && isset($record['type'], $record['target']) && $record['type'] === 'CNAME'
+                if (isset($record['type'], $record['target']) && $record['type'] === 'CNAME'
                     && is_string($record['target']) && $record['target'] !== '') {
                     $owner = isset($record['host']) && is_string($record['host'])
                         ? self::normalizeCertUrlName($record['host'])
                         : $current;
                     if ($owner === $current) {
-                        $alias = $record['target'];
+                        if ($exactAlias === null) {
+                            $exactAlias = $record['target'];
+                        }
+                    } elseif ($allowSuffix && $current !== '' && str_starts_with($owner, $current.'.')) {
+                        if ($suffixAlias === null) {
+                            $suffixAlias = $record['target'];
+                            $suffixOwner = $owner;
+                        }
                     }
                 }
             }
             if (! empty($ips)) {
                 return $ips;
             }
-            if ($alias === null) {
+            if ($exactAlias !== null) {
+                $alias = $exactAlias;
+            } elseif ($suffixAlias !== null) {
+                $alias = $suffixAlias;
+                $seen[$suffixOwner] = true;
+            } else {
                 return array();
             }
             $normalized = self::normalizeCertUrlName($alias);
