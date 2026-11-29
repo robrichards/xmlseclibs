@@ -1449,6 +1449,10 @@ class XMLSecEnc
      * algorithm is a symmetric cipher on $allowedDataAlgorithms. Otherwise no
      * size is set.
      *
+     * Only an RSA-1.5 EncryptedKey key uses the size, so for any other key
+     * transport algorithm (RSA-OAEP) the key is returned unchanged and no
+     * size is derived or checked.
+     *
      * @param null|XMLSecurityKey $dataKey
      * @param XMLSecurityKey $encryptedKey
      * @param DOMNode $node The node the lookup started at.
@@ -1458,6 +1462,9 @@ class XMLSecEnc
      */
     private static function withExpectedSessionKeySize($dataKey, XMLSecurityKey $encryptedKey, DOMNode $node, array $allowedDataAlgorithms)
     {
+        if ($encryptedKey->getAlgorithm() !== XMLSecurityKey::RSA_1_5) {
+            return $encryptedKey;
+        }
         $size = null;
         if ($dataKey instanceof XMLSecurityKey) {
             if ($dataKey->isSymmetricCipher()) {

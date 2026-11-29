@@ -126,7 +126,8 @@ Bug Fixes:
   for any other value. Without a size, the behaviour is unchanged: 16, 24
   and 32 byte keys are returned and anything else becomes 32 random bytes.
   RSA-OAEP, keys that override decryptData(), and the direct RSA-1.5
-  EncryptedData error are not affected.
+  EncryptedData error are not affected; the lookups set and check no size
+  on an RSA-OAEP EncryptedKey key, whatever size the data key reports.
 - staticLocateKeyInfo() treats an EncryptedKey as key material only when its
   namespace is the XML Encryption namespace. fromEncryptedKeyElement() always
   requires a key-transport algorithm.

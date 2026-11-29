@@ -533,14 +533,15 @@ class XMLSecurityKey
      * the EncryptedData (getSymmetricKeySize() of that data key).
      *
      * XMLSecEnc::staticLocateKeyInfo() and XMLSecEnc::locateKeyInfo() set it
-     * on the key they return for an EncryptedKey (embedded or through a
-     * RetrievalMethod): from the base key passed to them when it is a
-     * symmetric data key, or, when no base key is passed and the lookup
+     * on the key they return for an RSA-1.5 EncryptedKey (embedded or
+     * through a RetrievalMethod): from the base key passed to them when it
+     * is a symmetric data key, or, when no base key is passed and the lookup
      * starts at an EncryptedData, from that EncryptedData's EncryptionMethod
      * if its algorithm is on the allowed data algorithms. A lookup that
      * starts at an EncryptedKey, and fromEncryptedKeyElement(), set no size;
      * callers that build an EncryptedKey key that way can call this before
-     * XMLSecEnc::decryptKey().
+     * XMLSecEnc::decryptKey(). The lookups set and check no size on an
+     * RSA-OAEP EncryptedKey key.
      *
      * With a size set, built-in RSA-1.5 decryption returns the decrypted key
      * only when it has exactly that length, and otherwise returns random
