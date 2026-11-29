@@ -507,12 +507,13 @@ $objDSig = new XMLSecurityDSig();
 // Use the c14n exclusive canonicalization
 $objDSig->setCanonicalMethod(XMLSecurityDSig::EXC_C14N);
 // Sign the document element using SHA-256. The Reference points to it by
-// an Id attribute (added if missing), so verifyDocument() returns that
-// DOMElement.
+// its Id attribute, so verifyDocument() returns that DOMElement. With
+// 'overwrite' => false an existing Id is kept; one is added if missing.
 $objDSig->addReference(
     $doc->documentElement,
     XMLSecurityDSig::SHA256,
-    array('http://www.w3.org/2000/09/xmldsig#enveloped-signature')
+    array('http://www.w3.org/2000/09/xmldsig#enveloped-signature'),
+    array('overwrite' => false)
 );
 
 // Create a new (private) Security key

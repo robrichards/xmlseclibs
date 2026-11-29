@@ -47,9 +47,34 @@ function run($code) {
         if (isset($e)) {
             return 'rejected: ' . $e->getMessage();
         }
-        return isset($value) ? 'accepted, assertion=' . $value : 'no result';
+        if (! isset($value)) {
+            return 'no result';
+        }
+        $ids = array_keys($validatedNodes);
+        return 'accepted, assertion=' . $value . ', validated ' . (count($ids) === 1 ? describeId($ids[0]) : count($ids) . ' nodes');
     })();
     return $result;
+}
+
+/* Describe an Id written by signing: the expected fixed value, or a generated one. */
+function describeId($id) {
+    if ($id === 'application-id') {
+        return 'application-id';
+    }
+    return preg_match('/^pfx[0-9a-f-]+$/', (string) $id) ? 'generated Id' : 'unexpected Id ' . var_export($id, true);
+}
+
+/* Report the document element's Id after signing and the Reference URI that points to it. */
+function signedRoot($file) {
+    $doc = new DOMDocument();
+    $doc->load($file);
+    $ref = $doc->getElementsByTagNameNS(XMLSecurityDSig::XMLDSIGNS, 'Reference')->item(0);
+    $id = $doc->documentElement->getAttribute('Id');
+    $uri = $ref->getAttribute('URI');
+    if ($uri !== '#' . $id) {
+        return 'Id ' . describeId($id) . ', Reference URI ' . var_export($uri, true) . ' does not match';
+    }
+    return 'Id ' . describeId($id) . ', Reference URI ' . ($id === 'application-id' ? $uri : 'matches');
 }
 
 function legacy($code) {
@@ -57,13 +82,19 @@ function legacy($code) {
 }
 
 $input = '<app:Response xmlns:app="urn:example:app"><app:Assertion>value</app:Assertion></app:Response>';
+$inputWithId = '<app:Response xmlns:app="urn:example:app" Id="application-id"><app:Assertion>value</app:Assertion></app:Response>';
 foreach (array('default' => false, 'legacy' => true) as $label => $isLegacy) {
     $s = $isLegacy ? legacy($sign) : $sign;
     $v = $isLegacy ? legacy($verify) : $verify;
 
     file_put_contents("$dir/tobesigned.xml", $input);
     run($s);
-    echo "$label: " . run($v) . "\n";
+    echo "$label: " . signedRoot("$dir/signed.xml") . ', ' . run($v) . "\n";
+
+    /* An Id the document element already has is kept and referenced. */
+    file_put_contents("$dir/tobesigned.xml", $inputWithId);
+    run($s);
+    echo "$label, existing Id: " . signedRoot("$dir/signed.xml") . ', ' . run($v) . "\n";
 
     /* A reference to the document instead of its document element is refused by the example's checks. */
     $whole = str_replace('$doc->documentElement,' . "\n    XMLSecurityDSig::SHA256", '$doc,' . "\n    XMLSecurityDSig::SHA256", $s);
@@ -87,9 +118,11 @@ array_map('unlink', glob("$dir/*"));
 rmdir($dir);
 ?>
 --EXPECT--
-default: accepted, assertion=value
+default: Id generated Id, Reference URI matches, accepted, assertion=value, validated generated Id
+default, existing Id: Id application-id, Reference URI #application-id, accepted, assertion=value, validated application-id
 default, whole-document reference: rejected: Unexpected signed element
 default, Signature inside Assertion: rejected: Unexpected Signature position
-legacy: accepted, assertion=value
+legacy: Id generated Id, Reference URI matches, accepted, assertion=value, validated generated Id
+legacy, existing Id: Id application-id, Reference URI #application-id, accepted, assertion=value, validated application-id
 legacy, whole-document reference: rejected: Unexpected signed element
 legacy, Signature inside Assertion: rejected: Unexpected Signature position
