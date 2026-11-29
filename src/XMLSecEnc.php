@@ -536,7 +536,14 @@ class XMLSecEnc
 
         $encryptedData = $this->getCipherValue();
         if ($encryptedData) {
-            if ($objKey->getAlgorithm() === XMLSecurityKey::RSA_1_5 && ! self::isEncryptedKeyNode($rawNode)) {
+            if ($objKey->getAlgorithm() === XMLSecurityKey::RSA_1_5 && self::isEncryptedKeyNode($rawNode)) {
+                /*
+                 * RSA-1.5 EncryptedKey. The dispatch sets the EncryptedKey
+                 * context on the key, so this works the same when it runs
+                 * inside a direct-data dispatch on the same key.
+                 */
+                $decrypted = $objKey->decryptEncryptedKeyData($encryptedData);
+            } elseif ($objKey->getAlgorithm() === XMLSecurityKey::RSA_1_5) {
                 /*
                  * EncryptedData encrypted directly with an RSA-1.5 key. Every
                  * input that reaches the built-in direct RSA-1.5 decryption

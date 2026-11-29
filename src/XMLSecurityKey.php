@@ -137,12 +137,22 @@ class XMLSecurityKey
      */
     private $cryptParams = array();
 
+    /** Decryption context: the content of an EncryptedData encrypted directly with this key. */
+    private const CONTEXT_DIRECT_DATA = 'direct-data';
+
+    /** Decryption context: the CipherValue of an EncryptedKey. */
+    private const CONTEXT_ENCRYPTED_KEY = 'encrypted-key';
+
     /**
-     * True only while decryptDirectEncryptedData() is dispatching to
-     * decryptData(). See decryptDirectEncryptedData().
-     * @var bool
+     * The XML Encryption context of the current decryptData() dispatch:
+     * CONTEXT_DIRECT_DATA or CONTEXT_ENCRYPTED_KEY while
+     * decryptDirectEncryptedData() or decryptEncryptedKeyData() is
+     * dispatching, null otherwise (a standalone decryptData() call). Each
+     * dispatch sets its own context and restores the previous value, so a
+     * nested operation on the same key sees its own context.
+     * @var null|string
      */
-    private $directEncryptedDataContext = false;
+    private $decryptionContext = null;
 
     private const OAEP_DIGEST_ALGORITHMS = array(
         'http://www.w3.org/2000/09/xmldsig#sha1' => 'sha1',
@@ -1258,7 +1268,8 @@ class XMLSecurityKey
      * is the built-in direct RSA-1.5 decryption path: every input that
      * reaches it gets the same capability error (a message starting with
      * DIRECT_RSA15_DECRYPTION_UNSUPPORTED) before key loading or RSA
-     * decryption. Called directly, its behaviour is unchanged.
+     * decryption. Called directly or through decryptEncryptedKeyData(), its
+     * behaviour is unchanged.
      *
      * @param string $data
      * @return string|null
@@ -1266,7 +1277,7 @@ class XMLSecurityKey
      */
     public function decryptData($data)
     {
-        if ($this->directEncryptedDataContext && $this->getAlgorithm() === self::RSA_1_5) {
+        if ($this->decryptionContext === self::CONTEXT_DIRECT_DATA && $this->getAlgorithm() === self::RSA_1_5) {
             throw new Exception(
                 self::DIRECT_RSA15_DECRYPTION_UNSUPPORTED
                 . '; encrypt the XML content with AES-GCM and wrap the AES key with RSA-OAEP in an EncryptedKey'
@@ -1315,9 +1326,9 @@ class XMLSecurityKey
      * parent::decryptData(), gets the same capability error
      * (DIRECT_RSA15_DECRYPTION_UNSUPPORTED) before key loading or RSA
      * decryption. Malformed XML or a missing CipherValue can still fail
-     * earlier, in XMLSecEnc::decryptNode(). The context applies only for the
-     * duration of this call; its previous value is restored when the call
-     * returns or throws.
+     * earlier, in XMLSecEnc::decryptNode(). The direct-data context applies
+     * only for the duration of this call; the previous context is restored
+     * when the call returns or throws.
      *
      * @internal Called by XMLSecEnc::decryptNode().
      * @param string $data
@@ -1326,12 +1337,44 @@ class XMLSecurityKey
      */
     final public function decryptDirectEncryptedData($data)
     {
-        $previous = $this->directEncryptedDataContext;
-        $this->directEncryptedDataContext = true;
+        return $this->decryptDataInContext($data, self::CONTEXT_DIRECT_DATA);
+    }
+
+    /**
+     * Decrypts the CipherValue of an EncryptedKey with this key.
+     * XMLSecEnc::decryptNode() calls it for RSA-1.5 keys.
+     *
+     * The call is dispatched to decryptData() in the EncryptedKey context, so
+     * the built-in implementation decrypts it as a standalone decryptData()
+     * call does, also when it runs inside another dispatch on the same key
+     * (for example a provider override that decrypts an EncryptedKey with
+     * this key while handling direct data). The previous context is restored
+     * when the call returns or throws.
+     *
+     * @internal Called by XMLSecEnc::decryptNode().
+     * @param string $data
+     * @return string|null
+     * @throws Exception
+     */
+    final public function decryptEncryptedKeyData($data)
+    {
+        return $this->decryptDataInContext($data, self::CONTEXT_ENCRYPTED_KEY);
+    }
+
+    /**
+     * @param string $data
+     * @param string $context CONTEXT_DIRECT_DATA or CONTEXT_ENCRYPTED_KEY
+     * @return string|null
+     * @throws Exception
+     */
+    private function decryptDataInContext($data, string $context)
+    {
+        $previous = $this->decryptionContext;
+        $this->decryptionContext = $context;
         try {
             return $this->decryptData($data);
         } finally {
-            $this->directEncryptedDataContext = $previous;
+            $this->decryptionContext = $previous;
         }
     }
 

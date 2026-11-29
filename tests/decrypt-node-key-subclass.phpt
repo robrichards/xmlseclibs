@@ -1,5 +1,5 @@
 --TEST--
-decryptNode() dispatches direct RSA-1.5 EncryptedData to decryptData() overrides and restores the key's context
+decryptNode() dispatches RSA-1.5 EncryptedData and EncryptedKey to decryptData() overrides in their own context and restores the key's context
 --FILE--
 <?php
 require(dirname(__FILE__) . '/../xmlseclibs.php');
@@ -55,6 +55,37 @@ class ReentrantKey extends XMLSecurityKey
     }
 }
 
+/*
+ * A provider override that, while handling direct data, decrypts an RSA-1.5
+ * EncryptedKey with the same key through decryptNode(), then delegates the
+ * direct-data call to the built-in implementation.
+ */
+class NestedUnwrapKey extends XMLSecurityKey
+{
+    public $configure = null;
+    public $nested = false;
+    public $log = array();
+
+    public function decryptData($data)
+    {
+        if (! $this->nested) {
+            $this->nested = true;
+            $this->log[] = 'outer context ' . contextFlag($this);
+            try {
+                $this->log[] = 'inner unwrap ' . unwrapWith($this->configure, $this);
+            } catch (Exception $e) {
+                $this->log[] = 'inner unwrap ' . notSupported($e);
+            } finally {
+                $this->nested = false;
+            }
+            $this->log[] = 'after inner context ' . contextFlag($this);
+        } else {
+            $this->log[] = 'inner context ' . contextFlag($this);
+        }
+        return parent::decryptData($data);
+    }
+}
+
 function notSupported(Exception $e)
 {
     return str_starts_with($e->getMessage(), XMLSecurityKey::DIRECT_RSA15_DECRYPTION_UNSUPPORTED)
@@ -63,13 +94,14 @@ function notSupported(Exception $e)
 
 function contextFlag(XMLSecurityKey $key)
 {
-    $p = new ReflectionProperty(XMLSecurityKey::class, 'directEncryptedDataContext');
-    return $p->getValue($key) ? 'set' : 'clear';
+    $p = new ReflectionProperty(XMLSecurityKey::class, 'decryptionContext');
+    $value = $p->getValue($key);
+    return $value === null ? 'clear' : $value;
 }
 
 function setContextFlag(XMLSecurityKey $key, $value)
 {
-    $p = new ReflectionProperty(XMLSecurityKey::class, 'directEncryptedDataContext');
+    $p = new ReflectionProperty(XMLSecurityKey::class, 'decryptionContext');
     $p->setValue($key, $value);
 }
 
@@ -206,9 +238,26 @@ foreach ($modes as $label => $configure) {
     } catch (Exception $e) {
         echo "$label reentrant: inner {$key->inner}, outer " . notSupported($e) . ', context ' . contextFlag($key) . "\n";
     }
+    /*
+     * (f) An EncryptedKey decrypted with the same key during a direct-data
+     * dispatch gets its own context: the inner unwrap recovers the session
+     * key, and the outer delegation still gets the capability error.
+     */
+    list($doc, $enc) = fixtureContext($configure);
+    $key = privateKey('NestedUnwrapKey');
+    $key->configure = $configure;
+    try {
+        $enc->decryptNode($key, false);
+        $outer = 'unexpected success';
+    } catch (Exception $e) {
+        $outer = notSupported($e);
+    }
+    echo "$label nested unwrap: " . implode(', ', $key->log) . ", outer $outer, context " . contextFlag($key) . "\n";
+
+    /* (e, continued) A context that was already set is restored, not cleared. */
     list($doc, $enc) = fixtureContext($configure);
     $key = privateKey(XMLSecurityKey::class);
-    setContextFlag($key, true);
+    setContextFlag($key, 'direct-data');
     try {
         $enc->decryptNode($key, false);
     } catch (Exception $e) {
@@ -216,7 +265,7 @@ foreach ($modes as $label => $configure) {
     }
 }
 
-/* (f) A symmetric key subclass is called as before. */
+/* (g) A symmetric key subclass is called as before. */
 $dom = new DOMDocument();
 $dom->loadXML('<Root><Item>symmetric payload</Item></Root>');
 $session = new XMLSecurityKey(XMLSecurityKey::AES256_GCM);
@@ -244,7 +293,8 @@ legacy reuse XMLSecurityKey: first not supported, decryptData exact, EncryptedKe
 legacy reuse DelegatingKey: first not supported, decryptData exact, EncryptedKey session key, context clear
 legacy encryptedkey DelegatingKey: session key, calls DelegatingKey
 legacy reentrant: inner not supported, outer not supported, context clear
-legacy preset: not supported, context set
+legacy nested unwrap: outer context direct-data, inner context encrypted-key, inner unwrap session key, after inner context direct-data, outer not supported, context clear
+legacy preset: not supported, context direct-data
 opt-in provider raw: ProviderKey -> <Item>from provider</Item>, context clear
 opt-in provider replace: ProviderKey -> <Root xmlns="urn:xmlseclibs-3.1.5"><Item>from provider</Item></Root>
 opt-in delegating raw: DelegatingKey -> not supported, document unchanged, context clear
@@ -253,5 +303,6 @@ opt-in reuse XMLSecurityKey: first not supported, decryptData exact, EncryptedKe
 opt-in reuse DelegatingKey: first not supported, decryptData exact, EncryptedKey session key, context clear
 opt-in encryptedkey DelegatingKey: session key, calls DelegatingKey
 opt-in reentrant: inner not supported, outer not supported, context clear
-opt-in preset: not supported, context set
+opt-in nested unwrap: outer context direct-data, inner context encrypted-key, inner unwrap session key, after inner context direct-data, outer not supported, context clear
+opt-in preset: not supported, context direct-data
 symmetric: DelegatingKey -> <Item>symmetric payload</Item>, context clear
