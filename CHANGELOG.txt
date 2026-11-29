@@ -175,6 +175,10 @@ Bug Fixes:
   copied onto the inner context and does not affect decryption.
 - Updated the verifyDocument() example to check the verified signature's
   position before reading assertion values.
+- Updated the signing example to reference the document element, so the
+  verifyDocument() example receives the DOMElement it checks. A test runs
+  both examples together. The certificate download notes now say that the
+  connection is made to an address that passed the destination check.
 - Ciphertext-dependent failures during XML replacement now raise
   Exception(XMLSecurityKey::DECRYPTION_FAILURE). This applies to
   XMLSecEnc::decryptNode() with $replace true and Type Element or Content,

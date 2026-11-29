@@ -30,7 +30,7 @@ xmlseclibs requires PHP version 8.3 or greater and phpseclib 3.0.58 or later. Op
 * `verifyDocument()` checks the signature, then accepts only the canonicalization algorithms this library supports (c14n, c14n with comments, exclusive c14n, exclusive c14n with comments) and the enveloped-signature transform. Any other transform, including XPath, is rejected before it is applied. This holds in legacy mode. There is no setting that allows other transforms on this path.
 * On the low-level path (`validateReference()`, `verify()`, `getValidatedNodes()`), XPath (`REC-xpath-19991116`) transforms are rejected unless `$objDSig->allowXPathTransforms` is true (`enableLegacyMode()` sets it). The node returned for a reference is the reference target and may hold content outside the transformed data that was digested.
 * Only one XPath transform per reference is supported, when signing and when verifying. `$maxXPathTransforms` remains for compatibility and is effectively capped at 1; a lower value is still honored. `$maxXPathNamespaces` (default 20) still limits namespaces on that transform.
-* `add509Cert(..., $isURL = true)` fetches over http/https only and rejects hosts that resolve to loopback/private/link-local/reserved/CGNAT addresses, with redirects disabled (SSRF hardening). `file://` is disabled unless you pass `array('allow_file_scheme' => true)` in `$options`. Only fetch certificates from trusted URLs — a small DNS-rebinding window remains.
+* `add509Cert(..., $isURL = true)` fetches over http/https only and rejects hosts that resolve to loopback/private/link-local/reserved/CGNAT addresses, with redirects disabled. The connection is made to an address that passed this check, and the host name is not looked up again for the connection, so a later DNS answer cannot change where the certificate is downloaded from. `file://` is disabled unless you pass `array('allow_file_scheme' => true)` in `$options`. Only fetch certificates from trusted URLs.
 * Decrypted XML containing a `DOCTYPE` is rejected to guard against entity-expansion / XXE. Always load untrusted *input* documents yourself with DTD/entity processing disabled.
 
 * Documents carrying a `DOCTYPE` are rejected during signature verification (`locateSignature()` / `verifyDocument()`). This closes the entity-reference bypass in which an `Id="&e;"` attribute is resolved by `getAttribute()` but is invisible to the XPath reference lookup (a libxml2 hashing bug, the same root cause as CVE-2025-23369), causing `verify()` to validate a different node than the one your application reads. Set `$objDSig->forbidDoctype = false` only if you fully trust the document source and require DTD support.
@@ -194,6 +194,7 @@ These items landed in 4.0 and still apply. Items introduced in 5.0 are listed in
 ### Certificate URL fetch (`add509Cert`)
 - Only `http`/`https` by default; `file://` needs `['allow_file_scheme' => true]`
 - Private/loopback/link-local/reserved/CGNAT targets rejected; redirects disabled
+- Connects to an address that passed the check; the host name is not looked up again for the connection
 
 ### API signature changes (defaults preserve most callers)
 - `processTransforms(..., $signing = false)`
@@ -505,10 +506,12 @@ $doc->load('./path/to/file/tobesigned.xml');
 $objDSig = new XMLSecurityDSig();
 // Use the c14n exclusive canonicalization
 $objDSig->setCanonicalMethod(XMLSecurityDSig::EXC_C14N);
-// Sign using SHA-256
+// Sign the document element using SHA-256. The Reference points to it by
+// an Id attribute (added if missing), so verifyDocument() returns that
+// DOMElement.
 $objDSig->addReference(
-    $doc, 
-    XMLSecurityDSig::SHA256, 
+    $doc->documentElement,
+    XMLSecurityDSig::SHA256,
     array('http://www.w3.org/2000/09/xmldsig#enveloped-signature')
 );
 
