@@ -1016,6 +1016,49 @@ class XMLSecEnc
     }
 
     /**
+     * Whether decrypted Element octets carry their own encoding information
+     * (XML 1.0 Appendix F): a UTF-8, UTF-16LE or UTF-16BE byte order mark,
+     * an XML declaration in UTF-8 or another ASCII-compatible encoding, or
+     * an XML declaration in UTF-16 without a byte order mark. Such octets
+     * are parsed on their own before they are placed in the parent's
+     * namespace context.
+     *
+     * @param string $xml
+     * @return bool
+     */
+    private static function isStandaloneXML($xml)
+    {
+        foreach (array("\xEF\xBB\xBF", "\xFF\xFE", "\xFE\xFF", "<\x00?\x00", "\x00<\x00?") as $signature) {
+            if (strncmp($xml, $signature, strlen($signature)) === 0) {
+                return true;
+            }
+        }
+        return preg_match('/^<\?xml\s/', $xml) === 1;
+    }
+
+    /**
+     * Serialize the document element of a parsed standalone payload as UTF-8,
+     * without an XML declaration. The element is serialized from its own
+     * document, so its namespace declarations stay where they were written.
+     *
+     * @param DOMDocument $doc
+     * @return string
+     * @throws Exception
+     */
+    private static function serializeElementUTF8(DOMDocument $doc)
+    {
+        $root = $doc->documentElement;
+        if ($root === null) {
+            throw new Exception('Error parsing decrypted XML');
+        }
+        $xml = $doc->saveXML($root);
+        if (! is_string($xml)) {
+            throw new Exception('Error parsing decrypted XML');
+        }
+        return $xml;
+    }
+
+    /**
      * Parse decrypted octets in the namespace context of $context (XMLENC 4.5.1).
      *
      * @param string $xml
@@ -1025,12 +1068,12 @@ class XMLSecEnc
      */
     private static function parseDecryptedInContext($xml, $context, $elementMode = false)
     {
-        if ($elementMode && preg_match('/^(?:\xEF\xBB\xBF)?<\?xml\s/', $xml)) {
-            /* A declaration cannot sit inside the wrapper. Parse the payload once on its own
-             * (this honours a declared encoding and rejects a DOCTYPE, as before) and carry on
-             * with its UTF-8 serialization without the declaration. */
+        if ($elementMode && self::isStandaloneXML($xml)) {
+            /* A declaration or a byte order mark cannot sit inside the wrapper. Parse the
+             * payload once on its own (this honours its encoding and rejects a DOCTYPE, as
+             * before) and carry on with the UTF-8 serialization of its document element. */
             $standalone = self::parseDecryptedXML($xml);
-            $xml = $standalone->saveXML($standalone->documentElement);
+            $xml = self::serializeElementUTF8($standalone);
         }
         $decl = '';
         foreach (self::inScopeNamespaces($context) as $prefix => $uri) {
