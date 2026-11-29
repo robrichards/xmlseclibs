@@ -1482,6 +1482,91 @@ class XMLSecEnc
     }
 
     /**
+     * Give an EncryptedKey key the key size of the data algorithm it unwraps
+     * a key for. Built-in RSA-1.5 decryption uses it (see
+     * XMLSecurityKey::setExpectedSessionKeySize()).
+     *
+     * The size comes from the base key when it is a symmetric data key. When
+     * no base key was given and the lookup started at an EncryptedData, it
+     * comes from that EncryptedData's EncryptionMethod, provided the
+     * algorithm is a symmetric cipher on $allowedDataAlgorithms. Otherwise no
+     * size is set.
+     *
+     * Only an RSA-1.5 EncryptedKey key uses the size, so for any other key
+     * transport algorithm (RSA-OAEP) the key is returned unchanged and no
+     * size is derived or checked.
+     *
+     * @param null|XMLSecurityKey $dataKey
+     * @param XMLSecurityKey $encryptedKey
+     * @param DOMNode $node The node the lookup started at.
+     * @param array<int, string> $allowedDataAlgorithms
+     * @return XMLSecurityKey
+     * @throws Exception
+     */
+    private static function withExpectedSessionKeySize($dataKey, XMLSecurityKey $encryptedKey, DOMNode $node, array $allowedDataAlgorithms)
+    {
+        if ($encryptedKey->getAlgorithm() !== XMLSecurityKey::RSA_1_5) {
+            return $encryptedKey;
+        }
+        $size = null;
+        if ($dataKey instanceof XMLSecurityKey) {
+            if ($dataKey->isSymmetricCipher()) {
+                $size = $dataKey->getSymmetricKeySize();
+            }
+        } else {
+            $size = self::encryptedDataKeySize($node, $allowedDataAlgorithms);
+        }
+        if ($size !== null) {
+            $encryptedKey->setExpectedSessionKeySize($size);
+        }
+        return $encryptedKey;
+    }
+
+    /**
+     * Key size in bytes of the symmetric data algorithm named by the single
+     * direct EncryptionMethod of an EncryptedData, or null when $node is not
+     * an EncryptedData, has no single EncryptionMethod, or names an
+     * algorithm that is not on $allowedDataAlgorithms or is not a symmetric
+     * cipher. A key object is created only for an allowed algorithm.
+     *
+     * @param DOMNode $node
+     * @param array<int, string> $allowedDataAlgorithms
+     * @return int|null
+     */
+    private static function encryptedDataKeySize(DOMNode $node, array $allowedDataAlgorithms)
+    {
+        if (! $node instanceof DOMElement
+            || $node->localName !== 'EncryptedData'
+            || $node->namespaceURI !== self::XMLENCNS) {
+            return null;
+        }
+        $method = null;
+        foreach ($node->childNodes as $child) {
+            if ($child instanceof DOMElement
+                && $child->localName === 'EncryptionMethod'
+                && $child->namespaceURI === self::XMLENCNS) {
+                if ($method !== null) {
+                    return null;
+                }
+                $method = $child;
+            }
+        }
+        if ($method === null) {
+            return null;
+        }
+        $algorithm = $method->getAttribute('Algorithm');
+        if (! in_array($algorithm, $allowedDataAlgorithms, true)) {
+            return null;
+        }
+        try {
+            $key = new XMLSecurityKey($algorithm);
+        } catch (Exception $e) {
+            return null;
+        }
+        return $key->isSymmetricCipher() ? $key->getSymmetricKeySize() : null;
+    }
+
+    /**
      * @param null|XMLSecurityKey $objBaseKey
      * @param null|DOMNode $node
      * @param int $depth
@@ -1628,16 +1713,16 @@ class XMLSecEnc
                         throw new Exception("Multiple EncryptedKey elements with @Id='$id'.");
                     }
 
-                    return XMLSecurityKey::fromEncryptedKeyElement(
+                    return self::withExpectedSessionKeySize($objBaseKey, XMLSecurityKey::fromEncryptedKeyElement(
                         $matches[0], $depth + 1, $allowRSA15, $allowedKeyAlgorithms, $allowedDataAlgorithms
-                    );
+                    ), $node, $allowedDataAlgorithms);
                 case 'EncryptedKey':
                     if ($child->namespaceURI !== self::XMLENCNS) {
                         break;
                     }
-                    return XMLSecurityKey::fromEncryptedKeyElement(
+                    return self::withExpectedSessionKeySize($objBaseKey, XMLSecurityKey::fromEncryptedKeyElement(
                         $child, $depth + 1, $allowRSA15, $allowedKeyAlgorithms, $allowedDataAlgorithms
-                    );
+                    ), $node, $allowedDataAlgorithms);
                 case 'X509Data':
                     $x509certNodes = $child->getElementsByTagName('X509Certificate');
                     if ($x509certNodes->length > 0) {

@@ -180,6 +180,15 @@ class XMLSecurityKey
      */
     private $oaepKeySize = null;
 
+    /**
+     * Expected length in bytes of the key carried by an RSA-1.5 EncryptedKey,
+     * from the data algorithm of the EncryptedData it belongs to. Null when
+     * the data algorithm is not known. See setExpectedSessionKeySize().
+     *
+     * @var int|null
+     */
+    private $expectedSessionKeySize = null;
+
     /** @var int|string */
     public $type = 0;
 
@@ -516,6 +525,55 @@ class XMLSecurityKey
             return null;
         }
         return $this->cryptParams['keysize'];
+    }
+
+    /**
+     * Set the length in bytes of the key that RSA-1.5 decryption with this key
+     * is expected to return, normally the key size of the data algorithm of
+     * the EncryptedData (getSymmetricKeySize() of that data key).
+     *
+     * XMLSecEnc::staticLocateKeyInfo() and XMLSecEnc::locateKeyInfo() set it
+     * on the key they return for an RSA-1.5 EncryptedKey (embedded or
+     * through a RetrievalMethod): from the base key passed to them when it
+     * is a symmetric data key, or, when no base key is passed and the lookup
+     * starts at an EncryptedData, from that EncryptedData's EncryptionMethod
+     * if its algorithm is on the allowed data algorithms. A lookup that
+     * starts at an EncryptedKey, and fromEncryptedKeyElement(), set no size;
+     * callers that build an EncryptedKey key that way can call this before
+     * XMLSecEnc::decryptKey(). The lookups set and check no size on an
+     * RSA-OAEP EncryptedKey key.
+     *
+     * With a size set, built-in RSA-1.5 decryption returns the decrypted key
+     * only when it has exactly that length, and otherwise returns random
+     * bytes of that length. With no size set (null, the default), a decrypted
+     * key of 16, 24 or 32 bytes is returned and anything else is replaced by
+     * RSA15_SESSION_KEY_SIZE random bytes, as before. RSA-OAEP decryption and
+     * subclasses that override decryptData() are not affected.
+     *
+     * Only the XML Encryption session key sizes are accepted: 16, 24 or 32
+     * bytes (AES-128, AES-192 or TripleDES, AES-256), or null. Any other
+     * value throws.
+     *
+     * @param int|null $bytes Expected key length in bytes, or null when unknown.
+     * @throws Exception
+     */
+    public function setExpectedSessionKeySize(?int $bytes): void
+    {
+        if ($bytes !== null && ! self::isPlausibleSessionKeyLength($bytes)) {
+            throw new Exception('Expected session key size must be 16, 24 or 32 bytes');
+        }
+        $this->expectedSessionKeySize = $bytes;
+    }
+
+    /**
+     * The expected RSA-1.5 decrypted key length set by
+     * setExpectedSessionKeySize(), or null when it is not known.
+     *
+     * @return int|null
+     */
+    public function getExpectedSessionKeySize(): ?int
+    {
+        return $this->expectedSessionKeySize;
     }
 
     /**
@@ -1226,9 +1284,12 @@ class XMLSecurityKey
     /**
      * RSA private-key decryption with a PKCS#1 v1.5 padding-oracle countermeasure.
      *
-     * On PKCS#1 v1.5 padding failure, return random bytes of the expected
-     * session-key length (RFC 3218 §2.3.2) so callers cannot distinguish
-     * invalid padding from a valid unwrap with wrong key material.
+     * On PKCS#1 v1.5 padding failure, or a decrypted key of the wrong length,
+     * return random bytes of the expected session-key length (RFC 3218
+     * §2.3.2), so a failed unwrap returns the same length as a successful one
+     * and fails at the same later step. The expected length is
+     * $expectedSessionKeySize when set, and otherwise RSA15_SESSION_KEY_SIZE
+     * for any length other than 16, 24 or 32 bytes.
      *
      * @throws Exception
      */
@@ -1240,15 +1301,19 @@ class XMLSecurityKey
         } catch (\Throwable $e) {
             $decrypted = false;
         }
-        if (is_string($decrypted) && $decrypted !== '') {
-            if (($this->cryptParams['padding'] ?? null) === RSA::ENCRYPTION_PKCS1
-                && ! self::isPlausibleSessionKeyLength(strlen($decrypted))) {
-                return random_bytes(self::RSA15_SESSION_KEY_SIZE);
-            }
-            return $decrypted;
-        }
         if (($this->cryptParams['padding'] ?? null) === RSA::ENCRYPTION_PKCS1) {
+            $expected = $this->expectedSessionKeySize;
+            if ($expected !== null) {
+                $valid = is_string($decrypted) && strlen($decrypted) === $expected;
+                return $valid ? $decrypted : random_bytes($expected);
+            }
+            if (is_string($decrypted) && self::isPlausibleSessionKeyLength(strlen($decrypted))) {
+                return $decrypted;
+            }
             return random_bytes(self::RSA15_SESSION_KEY_SIZE);
+        }
+        if (is_string($decrypted) && $decrypted !== '') {
+            return $decrypted;
         }
         throw new Exception(self::DECRYPTION_FAILURE);
     }
