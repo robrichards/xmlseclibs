@@ -1975,6 +1975,14 @@ class XMLSecurityDSig
     }
 
     /**
+     * Sign SignedInfo and add the SignatureValue.
+     *
+     * When $appendToNode is given, the Signature is appended to it first so
+     * that canonicalization sees the final namespace context. If signing
+     * then fails, the appended Signature is removed, the signer is left as
+     * it was before the call and the original exception is rethrown, so a
+     * retry with the same or a new signer adds exactly one Signature.
+     *
      * @param XMLSecurityKey $objKey
      * @param null|DOMNode $appendToNode
      */
@@ -1982,19 +1990,85 @@ class XMLSecurityDSig
     {
         // Check before appending a Signature or emitting its SignatureMethod.
         $objKey->assertSignatureKey();
-        // If we have a parent node append it now so C14N properly works
-        if ($appendToNode != null) {
-            $this->resetXPathObj();
-            $this->appendSignature($appendToNode);
-            $lastChild = $appendToNode->lastChild;
-            if (! $lastChild instanceof DOMElement) {
-                throw new Exception('Cannot locate signature node after append');
-            }
-            $this->sigNode = $lastChild;
-        }
         if ($this->canonicalMethod === null) {
             throw new Exception('Canonicalization method has not been set');
         }
+        // Check the template before it is placed in the caller's document.
+        $this->resetXPathObj();
+        $this->locateSignInfoForSign();
+
+        $priorSigNode = $this->sigNode;
+        $priorParent = null;
+        $priorNextSibling = null;
+        $sMethod = null;
+        $priorAlgorithm = null;
+        $inserted = null;
+        if ($appendToNode != null && $priorSigNode !== null) {
+            /*
+             * insertSignature() moves the template rather than copying it
+             * when it already belongs to the target document, so remember
+             * where it was in order to put it back.
+             */
+            $priorParent = $priorSigNode->parentNode;
+            $priorNextSibling = $priorSigNode->nextSibling;
+        }
+        try {
+            // If we have a parent node append it now so C14N properly works
+            if ($appendToNode != null) {
+                $this->resetXPathObj();
+                $inserted = $this->appendSignature($appendToNode);
+                $lastChild = $appendToNode->lastChild;
+                if (! $inserted instanceof DOMNode && $lastChild instanceof DOMElement) {
+                    $inserted = $lastChild;
+                }
+                if (! $lastChild instanceof DOMElement) {
+                    throw new Exception('Cannot locate signature node after append');
+                }
+                $this->sigNode = $lastChild;
+            }
+            list($sInfo, $sMethod) = $this->locateSignInfoForSign();
+            $priorAlgorithm = $sMethod->hasAttribute('Algorithm') ? $sMethod->getAttribute('Algorithm') : null;
+            $sMethod->setAttribute('Algorithm', $objKey->type);
+            $data = $this->canonicalizeData($sInfo, $this->canonicalMethod);
+            $sigValue = base64_encode($this->signData($objKey, $data));
+            $sigValueNode = $this->createNewSignNode('SignatureValue', $sigValue);
+        } catch (\Throwable $e) {
+            if ($sMethod !== null) {
+                if ($priorAlgorithm === null) {
+                    $sMethod->removeAttribute('Algorithm');
+                } else {
+                    $sMethod->setAttribute('Algorithm', $priorAlgorithm);
+                }
+            }
+            if ($inserted instanceof DOMNode && $inserted->parentNode !== null) {
+                $inserted->parentNode->removeChild($inserted);
+            }
+            if ($inserted === $priorSigNode && $priorParent !== null) {
+                if ($priorNextSibling !== null && $priorNextSibling->parentNode === $priorParent) {
+                    $priorParent->insertBefore($priorSigNode, $priorNextSibling);
+                } else {
+                    $priorParent->appendChild($priorSigNode);
+                }
+            }
+            $this->sigNode = $priorSigNode;
+            $this->resetXPathObj();
+            throw $e;
+        }
+        if ($infoSibling = $sInfo->nextSibling) {
+            $infoSibling->parentNode->insertBefore($sigValueNode, $infoSibling);
+        } else {
+            $this->sigNode->appendChild($sigValueNode);
+        }
+    }
+
+    /**
+     * Find the SignedInfo and SignatureMethod elements of sigNode for sign().
+     *
+     * @return array{0: DOMElement, 1: DOMElement}
+     * @throws Exception
+     */
+    private function locateSignInfoForSign()
+    {
         $xpath = $this->getXPathObj();
         if (! $xpath) {
             throw new Exception('Cannot locate signature context for sign');
@@ -2002,7 +2076,7 @@ class XMLSecurityDSig
         $query = "./secdsig:SignedInfo";
         $nodeset = $xpath->query($query, $this->sigNode, false);
         $sInfo = ($nodeset !== false) ? $nodeset->item(0) : null;
-        if (! $sInfo) {
+        if (! $sInfo instanceof DOMElement) {
             throw new Exception('Cannot locate SignedInfo for sign');
         }
         $query = "./secdsig:SignatureMethod";
@@ -2014,15 +2088,7 @@ class XMLSecurityDSig
         if (! $sMethod instanceof DOMElement) {
             throw new Exception('Invalid structure - Expected exactly one SignatureMethod element');
         }
-        $sMethod->setAttribute('Algorithm', $objKey->type);
-        $data = $this->canonicalizeData($sInfo, $this->canonicalMethod);
-        $sigValue = base64_encode($this->signData($objKey, $data));
-        $sigValueNode = $this->createNewSignNode('SignatureValue', $sigValue);
-        if ($infoSibling = $sInfo->nextSibling) {
-            $infoSibling->parentNode->insertBefore($sigValueNode, $infoSibling);
-        } else {
-            $this->sigNode->appendChild($sigValueNode);
-        }
+        return array($sInfo, $sMethod);
     }
 
     /**
