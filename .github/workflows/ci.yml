@@ -55,6 +55,9 @@ jobs:
       - name: Show installed packages
         run: composer show
 
+      - name: Check lowest versions were installed
+        run: php tests/consumer/check-lowest.php composer.json vendor
+
       - name: Run tests
         run: phpunit tests
 

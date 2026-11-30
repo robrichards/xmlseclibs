@@ -462,7 +462,7 @@ Notes:
 - Added SECURITY.md with supported versions and reporting instructions.
 - CI also runs the test suite and the packaged-consumer checks on PHP 8.3
   with the lowest dependency versions composer.json allows (phpseclib
-  3.0.58).
+  3.0.58), and fails if Composer installs a different version.
 - The README verifyDocument() example shows how to check the expected
   element's name, namespace, and protocol-defined position, and how to
   read only the selected application children from a returned node that

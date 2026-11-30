@@ -8,7 +8,9 @@
 #
 # Set CONSUMER_PREFER_LOWEST=1 to resolve the consumer project's dependencies
 # to the lowest versions allowed by composer.json (composer update
-# --prefer-lowest --prefer-stable) and print the resolved versions.
+# --prefer-lowest --prefer-stable), print the resolved versions, and check
+# that each package xmlseclibs requires is installed at the lower bound of its
+# composer.json constraint.
 set -eu
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 ref="${1:-HEAD}"
@@ -29,6 +31,7 @@ cd "$work/consumer"
 if [ "${CONSUMER_PREFER_LOWEST:-}" = 1 ]; then
   composer update --no-interaction --quiet --prefer-lowest --prefer-stable
   composer show --no-ansi
+  php "$root/tests/consumer/check-lowest.php" "$work/pkg/composer.json" vendor
 else
   composer install --no-interaction --quiet
 fi
