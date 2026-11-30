@@ -139,6 +139,16 @@ Bug Fixes:
   RSA-OAEP, keys that override decryptData(), and the direct RSA-1.5
   EncryptedData error are not affected; the lookups set and check no size
   on an RSA-OAEP EncryptedKey key, whatever size the data key reports.
+- RSA-OAEP decryption with the built-in XMLSecurityKey returns an empty
+  string for zero-byte plaintext, for both RSA-OAEP algorithms.
+  Previously an empty result was reported as
+  Exception(XMLSecurityKey::DECRYPTION_FAILURE), so an empty element
+  encrypted with RSA-OAEP in Content mode could not be decrypted.
+  XMLSecEnc::decryptNode() now returns the empty string, or with $replace
+  true leaves the element empty. OAEP decryption that fails still raises
+  that exception. An EncryptedKey whose decrypted key is empty now
+  decrypts to '' with decryptKey(), and still fails with that exception
+  when the unwrapped key is loaded. This applies in legacy mode as well.
 - staticLocateKeyInfo() treats an EncryptedKey as key material only when its
   namespace is the XML Encryption namespace. fromEncryptedKeyElement() always
   requires a key-transport algorithm.

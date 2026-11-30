@@ -1291,6 +1291,10 @@ class XMLSecurityKey
      * $expectedSessionKeySize when set, and otherwise RSA15_SESSION_KEY_SIZE
      * for any length other than 16, 24 or 32 bytes.
      *
+     * For RSA-OAEP, any string phpseclib returns is the plaintext, including
+     * an empty string for zero-byte content (for example an empty element
+     * encrypted in Content mode). A failed OAEP decryption throws.
+     *
      * @throws Exception
      */
     private function decryptPrivateRsa(RSAPrivateKey $private, string $data): string
@@ -1312,7 +1316,7 @@ class XMLSecurityKey
             }
             return random_bytes(self::RSA15_SESSION_KEY_SIZE);
         }
-        if (is_string($decrypted) && $decrypted !== '') {
+        if (is_string($decrypted)) {
             return $decrypted;
         }
         throw new Exception(self::DECRYPTION_FAILURE);
