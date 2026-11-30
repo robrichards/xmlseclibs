@@ -221,6 +221,22 @@ Bug Fixes:
   exception has no previous exception, and the document is left unchanged.
   Exceptions thrown by a custom decryptData() implementation propagate
   unchanged. This applies in legacy mode as well.
+- A Reference to the document element by ID (URI="#id") now digests only
+  that element. Previously, when no processing instruction came before the
+  document element, the whole document was digested instead, so a
+  processing instruction after the document element was part of the
+  digest, and adding one after signing made the Reference fail. A
+  processing instruction outside the referenced element is no longer part
+  of its digest, matching other XML Signature implementations. A Reference
+  without a URI or with URI="" still digests the whole document, including
+  processing instructions before and after the document element. The
+  digest changes only for a document element followed by a processing
+  instruction. Such signatures created by earlier versions do not verify
+  by default; enableLegacyMode() sets the new
+  XMLSecurityDSig::$acceptPre5RootElementDigests, which also accepts the
+  earlier digest for that Reference on verifyDocument() and
+  validateReference(). Signing always uses the new digest, so a verifier
+  on an earlier version rejects a new signature over such a document.
 
 BREAKING CHANGES:
 - An EncryptedKey requires a key transport algorithm (RSA-1.5, RSA-OAEP,

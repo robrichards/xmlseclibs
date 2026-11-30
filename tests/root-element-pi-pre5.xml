@@ -1,0 +1,7 @@
+<?xml version="1.0"?>
+<root Id="r1"><item>value</item><ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
+  <ds:SignedInfo><ds:CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>
+    <ds:SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"/>
+  <ds:Reference URI="#r1"><ds:Transforms><ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/><ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/></ds:Transforms><ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/><ds:DigestValue>q2nmsC+/DbjcRuS25+a/0S2lA6pGCBwE5OLgsdt6EFg=</ds:DigestValue></ds:Reference></ds:SignedInfo><ds:SignatureValue>4W3fLllVqDUmozLbTF8ydCF/bskqUzOcL9tUKKkQqisc0t2pusDvHynOjKHjGN3SBdSefNrEkjX/thvVbNy9WcuN6svJD91XFIYYaWyKtzb4oG7PgTNb66+utLsb2aBLNIBKysYxlGK1tvi+Wkm/yrabdooiHMJHA3rvkRTvjgvvADIbo03AG82sa7UvvQpc5G8Hej8CcSKtLK52QyXnI//B6yYEgbRMEg5c0sDKOJyM/maFVmEWOKn9vOJigAyaz8dkBNlPORXOOao5fHiXogzo7Kd/rVxsbDLhRrlzvTU+T3S0SBYTGIW2SFzmorD3hD49L3mDDUaZ0uuMgK8jGw==</ds:SignatureValue>
+</ds:Signature></root>
+<?app-note trailing?>
