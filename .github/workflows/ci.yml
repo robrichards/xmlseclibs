@@ -32,3 +32,33 @@ jobs:
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./clover.xml
+
+  lowest-dependencies:
+    name: PHP 8.3 Tests (lowest dependencies)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          tools: phpunit/phpunit:9.6
+
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Install lowest Composer packages
+        uses: ramsey/composer-install@v4
+        with:
+          dependency-versions: lowest
+
+      - name: Show installed packages
+        run: composer show
+
+      - name: Run tests
+        run: phpunit tests
+
+      - name: Run consumer checks
+        env:
+          CONSUMER_PREFER_LOWEST: '1'
+        run: bash tests/consumer/run.sh
