@@ -433,7 +433,9 @@ BREAKING CHANGES:
   decryptData() and decrypts by other means) can handle the operation
   itself; an override that delegates to parent::decryptData() gets the same
   capability error. RSA-1.5 EncryptedKey decryption and direct calls to
-  decryptData() are unchanged.
+  decryptData() are not affected by this restriction; a correctly sized
+  RSA-1.5 session key still decrypts with the opt-in or legacy mode (see
+  the session key size entry above for other lengths).
 - encryptNode() and encryptReferences() with an RSA-1.5 key (direct RSA-1.5
   encryption of the content) require allowRSA15KeyTransport = true, which
   enableLegacyMode() sets. Otherwise they throw an exception whose message
