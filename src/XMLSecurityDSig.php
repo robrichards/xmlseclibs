@@ -1425,7 +1425,7 @@ class XMLSecurityDSig
      * @param string|null $prefixNs
      * @param string $idName
      * @param string $attName
-     * @return array{name: string, namespaceURI: ?string, prefix: ?string, value: string}|null
+     * @return array{name: string, localName: string, namespaceURI: ?string, prefix: ?string, value: string, isId: bool}|null
      */
     private function captureIdAttribute(DOMElement $node, $prefixNs, $idName, $attName)
     {
@@ -1435,9 +1435,11 @@ class XMLSecurityDSig
         }
         return array(
             'name' => $attr->nodeName,
+            'localName' => (string) $attr->localName,
             'namespaceURI' => $attr->namespaceURI,
             'prefix' => $attr->prefix,
             'value' => $attr->value,
+            'isId' => $attr->isId(),
         );
     }
 
@@ -1543,8 +1545,10 @@ class XMLSecurityDSig
      * Undo an ID attribute written for a Reference that was not finished.
      *
      * An attribute that was not present is removed. An attribute that was
-     * overwritten is restored with its text, qualified name, namespace and
-     * prefix. Namespace declarations added for that ID are removed. A
+     * overwritten is restored with its text, qualified name, namespace,
+     * prefix and ID status, so getElementById() finds the element again
+     * when the attribute had been registered with setIdAttribute(),
+     * setIdAttributeNS() or setIdAttributeNode(). Namespace declarations added for that ID are removed. A
      * binding that was already on the element or an ancestor is left in
      * place.
      *
@@ -1552,7 +1556,7 @@ class XMLSecurityDSig
      * @param string|null $prefixNs
      * @param string $idName
      * @param string $attName
-     * @param array{name: string, namespaceURI: ?string, prefix: ?string, value: string}|null $snapshot
+     * @param array{name: string, localName: string, namespaceURI: ?string, prefix: ?string, value: string, isId: bool}|null $snapshot
      * @param array{inScope: array<string, string>, local: array<string, string>}|null $nsSnapshot
      */
     private function revertWrittenIdAttribute(DOMElement $node, $prefixNs, $idName, $attName, $snapshot, $nsSnapshot)
@@ -1565,8 +1569,18 @@ class XMLSecurityDSig
             $ns = $snapshot['namespaceURI'];
             if (is_string($ns) && $ns !== '') {
                 $node->setAttributeNS($ns, $snapshot['name'], $snapshot['value']);
+                $restored = $node->getAttributeNodeNS($ns, $snapshot['localName']);
             } else {
                 $node->setAttribute($snapshot['name'], $snapshot['value']);
+                $restored = $node->getAttributeNode($snapshot['name']);
+            }
+            /*
+             * The attribute is recreated, and a new attribute is only an ID
+             * when the DTD or xml:id makes it one. Register it again if the
+             * original was an ID.
+             */
+            if ($snapshot['isId'] && $restored instanceof DOMAttr && ! $restored->isId()) {
+                $node->setIdAttributeNode($restored, true);
             }
         }
         if (is_array($nsSnapshot)) {
