@@ -1548,7 +1548,8 @@ class XMLSecurityDSig
      * overwritten is restored with its text, qualified name, namespace,
      * prefix and ID status, so getElementById() finds the element again
      * when the attribute had been registered with setIdAttribute(),
-     * setIdAttributeNS() or setIdAttributeNode(). Namespace declarations added for that ID are removed. A
+     * setIdAttributeNS() or setIdAttributeNode(), and does not find it when
+     * an xml:id had been unregistered. Namespace declarations added for that ID are removed. A
      * binding that was already on the element or an ancestor is left in
      * place.
      *
@@ -1575,12 +1576,13 @@ class XMLSecurityDSig
                 $restored = $node->getAttributeNode($snapshot['name']);
             }
             /*
-             * The attribute is recreated, and a new attribute is only an ID
-             * when the DTD or xml:id makes it one. Register it again if the
-             * original was an ID.
+             * The attribute is recreated, and a new attribute is an ID only
+             * when the DTD or xml:id makes it one. Give it the ID status the
+             * original had, in either direction: register it again if it was
+             * registered, and unregister an xml:id the caller had unregistered.
              */
-            if ($snapshot['isId'] && $restored instanceof DOMAttr && ! $restored->isId()) {
-                $node->setIdAttributeNode($restored, true);
+            if ($restored instanceof DOMAttr && $restored->isId() !== $snapshot['isId']) {
+                $node->setIdAttributeNode($restored, $snapshot['isId']);
             }
         }
         if (is_array($nsSnapshot)) {

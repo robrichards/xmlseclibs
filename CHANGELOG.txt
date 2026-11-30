@@ -20,7 +20,9 @@ Bug Fixes:
   an ID attribute that was overwritten is restored with its original text.
   If that attribute was registered as an ID (setIdAttribute(),
   setIdAttributeNS() or setIdAttributeNode()), it is registered again, so
-  getElementById() still finds the element. A namespace prefix binding added for that ID is removed with it,
+  getElementById() still finds the element. An xml:id attribute that had
+  been unregistered with setIdAttributeNS(..., false) stays unregistered.
+  A namespace prefix binding added for that ID is removed with it,
   including a redeclaration of a prefix that was bound to another
   namespace. A binding that was already on the element or an ancestor
   is left in place.
