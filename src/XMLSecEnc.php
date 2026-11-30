@@ -336,13 +336,14 @@ class XMLSecEnc
         if ($root === null) {
             throw new Exception('Error locating EncryptedData element within template');
         }
+        $typeUri = null;
         switch ($this->type) {
             case (self::Element):
                 $data = self::serializeInContext($doc, $this->rawNode, true);
                 if ($data === false) {
                     throw new Exception('Error serializing node for encryption');
                 }
-                $root->setAttribute('Type', self::Element);
+                $typeUri = self::Element;
                 break;
             case (self::Content):
                 $children = $this->rawNode->childNodes;
@@ -353,7 +354,7 @@ class XMLSecEnc
                     }
                     $data .= $childXml;
                 }
-                $root->setAttribute('Type', self::Content);
+                $typeUri = self::Content;
                 break;
             default:
                 throw new Exception('Type is currently not supported');
@@ -369,7 +370,8 @@ class XMLSecEnc
             throw new Exception('Error locating CipherData element within template');
         }
 
-        /* Encrypt before changing the template, so a failed call leaves it reusable. */
+        /* Encrypt before changing the template, so a failed call leaves it reusable
+         * and leaves Type, EncryptionMethod and CipherValue from an earlier call as they were. */
         $encrypted = $objKey->encryptData($data);
         if (! is_string($encrypted)) {
             throw new Exception('Failure encrypting Data');
@@ -385,6 +387,7 @@ class XMLSecEnc
             }
             $child = $next;
         }
+        $root->setAttribute('Type', $typeUri);
         $root->insertBefore($encMethod, $root->firstChild);
         $cipherValue->textContent = base64_encode($encrypted);
 

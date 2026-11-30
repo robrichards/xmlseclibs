@@ -151,6 +151,11 @@ Bug Fixes:
   replaces an existing direct EncryptionMethod child, and replaces
   CipherValue text. A later call on the same instance, including
   encryptReferences(), does not accumulate extra children.
+- XMLSecEnc::encryptNode() writes the Type attribute together with
+  EncryptionMethod and CipherValue, after encryption succeeds. Previously a
+  call that failed with a different Type changed the Type attribute of the
+  EncryptedData returned by an earlier call on the same instance. This
+  applies in legacy mode as well.
 - RSA-OAEP xenc:KeySize accepts xs:integer forms (optional leading plus,
   leading zeros, and surrounding whitespace). When present, it must match
   the RSA modulus size in bits. A mismatch uses the generic decryption
