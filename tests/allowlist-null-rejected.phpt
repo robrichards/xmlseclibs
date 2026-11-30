@@ -128,7 +128,10 @@ attempt('STATIC LOCATE DATA NULL', function () use ($encKey) {
 echo 'SUPPORTED SIG: '.(XMLSecurityDSig::SUPPORTED_SIGNATURE_ALGORITHMS === array_merge(
     XMLSecurityDSig::DEFAULT_SIGNATURE_ALGORITHMS, XMLSecurityDSig::LEGACY_SIGNATURE_ALGORITHMS) ? 'yes' : 'no')."\n";
 echo 'SUPPORTED DIGEST: '.(XMLSecurityDSig::SUPPORTED_DIGEST_ALGORITHMS === array_merge(
-    XMLSecurityDSig::DEFAULT_DIGEST_ALGORITHMS, XMLSecurityDSig::LEGACY_DIGEST_ALGORITHMS, array(XMLSecurityDSig::RIPEMD160)) ? 'yes' : 'no')."\n";
+    XMLSecurityDSig::DEFAULT_DIGEST_ALGORITHMS, XMLSecurityDSig::LEGACY_DIGEST_ALGORITHMS) ? 'yes' : 'no')."\n";
+echo 'SUPPORTED DIGEST VALUE: '.(XMLSecurityDSig::SUPPORTED_DIGEST_ALGORITHMS === array(
+    XMLSecurityDSig::SHA256, XMLSecurityDSig::SHA384, XMLSecurityDSig::SHA512,
+    XMLSecurityDSig::SHA1, XMLSecurityDSig::RIPEMD160) ? 'yes' : 'no')."\n";
 echo 'SUPPORTED KEY: '.(XMLSecEnc::SUPPORTED_KEY_ALGORITHMS === array_merge(
     XMLSecEnc::DEFAULT_KEY_ALGORITHMS, array(XMLSecurityKey::RSA_1_5)) ? 'yes' : 'no')."\n";
 echo 'SUPPORTED DATA: '.(XMLSecEnc::SUPPORTED_DATA_ALGORITHMS === array_merge(
@@ -169,6 +172,7 @@ STATIC LOCATE KEY NULL: TypeError: %sstaticLocateKeyInfo(): Argument #5 ($allowe
 STATIC LOCATE DATA NULL: TypeError: %sstaticLocateKeyInfo(): Argument #6 ($allowedDataAlgorithms) must be of type array, null given%s
 SUPPORTED SIG: yes
 SUPPORTED DIGEST: yes
+SUPPORTED DIGEST VALUE: yes
 SUPPORTED KEY: yes
 SUPPORTED DATA: yes
 DEFAULT SHA256: verify=OK | validateDigest=OK | verifyDocument=OK

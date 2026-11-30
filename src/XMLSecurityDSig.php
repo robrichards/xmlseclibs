@@ -196,8 +196,8 @@ class XMLSecurityDSig
 
     /**
      * Default Reference DigestMethod allowlist ($allowedDigestAlgorithms).
-     * SHA-1 and RIPEMD-160 are not included; enableLegacyMode() adds SHA-1.
-     * RIPEMD-160 requires an explicit list entry.
+     * SHA-1 and RIPEMD-160 are not included; enableLegacyMode() adds both
+     * (see LEGACY_DIGEST_ALGORITHMS), or add them to the list explicitly.
      */
     const DEFAULT_DIGEST_ALGORITHMS = array(
         self::SHA256,
@@ -214,6 +214,7 @@ class XMLSecurityDSig
     /** DigestMethod algorithms enableLegacyMode() adds to $allowedDigestAlgorithms. */
     const LEGACY_DIGEST_ALGORITHMS = array(
         self::SHA1,
+        self::RIPEMD160,
     );
 
     /**
@@ -232,7 +233,6 @@ class XMLSecurityDSig
     const SUPPORTED_DIGEST_ALGORITHMS = array(
         ...self::DEFAULT_DIGEST_ALGORITHMS,
         ...self::LEGACY_DIGEST_ALGORITHMS,
-        self::RIPEMD160,
     );
 
     const BASE_TEMPLATE = '<Signature xmlns="http://www.w3.org/2000/09/xmldsig#">
@@ -339,8 +339,8 @@ class XMLSecurityDSig
      * Allowlist of acceptable Reference DigestMethod algorithm URIs, enforced
      * by validateDigest() (and therefore validateReference()/verifyDocument()).
      *
-     * Defaults to DEFAULT_DIGEST_ALGORITHMS. enableLegacyMode() adds SHA-1;
-     * set your own list to widen or narrow it. The property is always an
+     * Defaults to DEFAULT_DIGEST_ALGORITHMS. enableLegacyMode() adds SHA-1
+     * and RIPEMD-160; set your own list to widen or narrow it. The property is always an
      * array: assigning null throws a TypeError. An empty array allows no
      * algorithm, so every reference validation fails. To accept every
      * supported algorithm, assign SUPPORTED_DIGEST_ALGORITHMS.
@@ -431,12 +431,13 @@ class XMLSecurityDSig
      * Use this only when you must accept documents/peers that rely on
      * behaviours rejected by default (DOCTYPE, XPath transforms on the
      * low-level verify path, SHA-1 based SignatureMethod and DigestMethod
-     * algorithms). verifyDocument() still accepts only canonicalization and
+     * algorithms, RIPEMD-160 DigestMethod). verifyDocument() still accepts only canonicalization and
      * enveloped-signature transforms. $maxXPathTransforms is raised, but
      * only one XPath transform per reference is supported. Prefer migrating
      * peers and then removing the call.
      *
-     * The SHA-1 algorithms are added to $allowedSignatureAlgorithms and
+     * The SHA-1 algorithms are added to $allowedSignatureAlgorithms, and the
+     * SHA-1 and RIPEMD-160 digests (LEGACY_DIGEST_ALGORITHMS) to
      * $allowedDigestAlgorithms, without duplicating entries already present.
      * Assigning a list afterwards replaces it, so call this after
      * configuring the lists.
