@@ -5,6 +5,12 @@
 # vendor/robrichards/xmlseclibs/xmlseclibs.php, in default and legacy mode.
 #
 # Usage: tests/consumer/run.sh [git-ref]   (default: HEAD, committed files only)
+#
+# Set CONSUMER_PREFER_LOWEST=1 to resolve the consumer project's dependencies
+# to the lowest versions allowed by composer.json (composer update
+# --prefer-lowest --prefer-stable), print the resolved versions, and check
+# that each package xmlseclibs requires is installed at the lower bound of its
+# composer.json constraint.
 set -eu
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 ref="${1:-HEAD}"
@@ -22,7 +28,13 @@ cat > "$work/consumer/composer.json" <<JSON
 JSON
 cp "$root/tests/consumer/check.php" "$work/consumer/check.php"
 cd "$work/consumer"
-composer install --no-interaction --quiet
+if [ "${CONSUMER_PREFER_LOWEST:-}" = 1 ]; then
+  composer update --no-interaction --quiet --prefer-lowest --prefer-stable
+  composer show --no-ansi
+  php "$root/tests/consumer/check-lowest.php" "$work/pkg/composer.json" vendor
+else
+  composer install --no-interaction --quiet
+fi
 
 status=0
 for legacy in "" legacy; do
