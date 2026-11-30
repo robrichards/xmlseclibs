@@ -41,6 +41,8 @@ xmlseclibs requires PHP version 8.3 or greater and phpseclib 3.0.58 or later. Op
 
 This release requires PHP 8.3 or later (4.0.x required PHP 8.0 or later) and phpseclib 3.0.58 or later (4.0.2 required 3.0.57 or later).
 
+Upgrading from 3.1.x? Also read [Upgrading from 3.1.x to 5.0: stored documents and keys](#upgrading-from-31x-to-50-stored-documents-and-keys).
+
 - The algorithm allowlists are always arrays and default to `DEFAULT_*` for `verify()`, `validateReference()`, and decryption, not only for `verifyDocument()`. In 4.0.x, a null algorithm allowlist skipped the corresponding list check during low-level signature verification, digest validation, or decryption. RSA-1.5 key transport still required its separate opt-in. In 4.0.x, `verifyDocument()` used the corresponding default for each allowlist set to null. In 5.0, assigning or passing `null` throws a `TypeError`. SHA-1 signatures, SHA-1 and RIPEMD-160 digests, and AES-CBC or TripleDES-CBC data decryption need `enableLegacyMode()` or entries on the corresponding list. See [Migrating null algorithm allowlists](#migrating-null-algorithm-allowlists).
 - `verify()` and `verifySignature()` return only `1` or `0`; a processing error throws instead of returning `-1`. See [Migrating verify() error handling](#migrating-verify-error-handling). The same return values and exception behavior apply in legacy mode.
 - Removed methods: `XMLSecurityDSig::generate_GUID()` (use `generateGUID()`) and `XMLSecurityKey::getAlgorith()` (use `getAlgorithm()`). `XMLSecurityDSig::appendCert()` was an empty stub: remove the call, or use `add509Cert()` if you intended to add a certificate.
@@ -54,7 +56,7 @@ This release requires PHP 8.3 or later (4.0.x required PHP 8.0 or later) and php
 - `add509Cert()` checks every address that a certificate URL host resolves to, in default and legacy mode, and opens nothing if any address is refused. The host is resolved only by A/AAAA lookups through PHP's `dns_get_record()`. An alias (CNAME) is followed, with up to eight additional lookups for CNAME-only answers, to its final addresses, all of which are checked; the connection then goes to one of them. The URL's host name stays in the `Host` header, including a trailing dot when the URL has one; TLS verification and SNI use that host name with one trailing dot removed. If a lookup fails, an alias loops or is too deep, or no address is found, the fetch is refused. IPv4 addresses in the IANA IPv4 Special-Purpose Address Registry blocks that are not globally reachable, and multicast, are refused. IPv6 addresses must be in the global-unicast range `2000::/3`, outside the IANA IPv6 Special-Purpose Address Registry blocks that are not globally reachable; 6to4 (`2002::/16`), Teredo (`2001::/32`) and the standard NAT64 prefixes (`64:ff9b::/96`, `64:ff9b:1::/48`) are refused. IPv4-mapped and IPv4-compatible IPv6 addresses are judged by, and connected to through, their embedded IPv4 address. A NAT64 prefix that a network places inside its own global-unicast space cannot be identified by these checks. If your DNS64 service uses a blocked translation prefix, fetch the certificate through your application's trusted transport and pass its contents to xmlseclibs.
 - The `Host` header of a certificate download keeps a non-default port and brackets IPv6 literals. For a host name, the server certificate is verified against that name, which is also sent as SNI. For an IP-literal URL, the server certificate is verified against the IP address and no SNI is sent.
 - `xmlenc11#rsa-oaep` ciphertext written with SHA-256/MGF1-SHA256 where those parameters were omitted from the XML does not decrypt through default key resolution. See [RSA-OAEP parameters and compatibility](#rsa-oaep-parameters-and-compatibility) for regeneration or explicit key configuration with `setOAEPParameters()`.
-- The built-in `XMLSecurityKey` no longer decrypts an `EncryptedData` encrypted directly with an RSA-1.5 key (no `EncryptedKey`), including documents produced by 3.1.x, even with the RSA-1.5 opt-in or `enableLegacyMode()`. Direct RSA-1.5 encryption with `encryptNode()` or `encryptReferences()` requires `allowRSA15KeyTransport = true`. RSA-1.5 `EncryptedKey` decryption is unchanged. See [EncryptedData encrypted directly with RSA-1.5](#encrypteddata-encrypted-directly-with-rsa-15).
+- The built-in `XMLSecurityKey` no longer decrypts an `EncryptedData` encrypted directly with an RSA-1.5 key (no `EncryptedKey`), including documents produced by 3.1.x, even with the RSA-1.5 opt-in or `enableLegacyMode()`. Direct RSA-1.5 encryption with `encryptNode()` or `encryptReferences()` requires `allowRSA15KeyTransport = true`. RSA-1.5 `EncryptedKey` decryption with a correctly sized session key is still supported with `enableLegacyMode()` or the explicit opt-in. When the expected session key size is known (`locateKeyInfo()` and `staticLocateKeyInfo()` set it), a decrypted session key of any other length is replaced with random bytes of that size. 4.0.x replaced only lengths other than 16, 24 or 32 bytes, so a 24- or 32-byte session key for AES-128, or a 32-byte key for AES-192 or TripleDES, no longer yields the original data. For 3.1.x documents with longer session keys, see [Encrypted documents](#encrypted-documents). See [EncryptedData encrypted directly with RSA-1.5](#encrypteddata-encrypted-directly-with-rsa-15).
 - `decryptNode()` with `$replace = true` and a Type of `XMLSecEnc::Element` or `XMLSecEnc::Content` reports failures that depend on the ciphertext, in the built-in decryption and in the library's XML replacement, with one public exception: `Exception` with the message `XMLSecurityKey::DECRYPTION_FAILURE` ("Failure decrypting Data"). This includes decrypted data that is not well-formed XML or contains a DOCTYPE, which previously threw "Error parsing decrypted XML" or "Decrypted XML must not contain a DOCTYPE". The document is left unchanged. Undoing a partial replacement uses the document's own DOM methods, so a registered node class that also refuses those calls can still leave the document changed. Errors for the key, the algorithm policy, the node to decrypt and the direct RSA-1.5 restriction keep their messages, and exceptions thrown by a custom `decryptData()` implementation propagate unchanged. `$replace = false` is unchanged. This also applies in legacy mode.
 - A reference to the document element by ID (`URI="#id"`) digests only that element and its descendants. Earlier versions, including 3.1.5 and 4.0.2, digested the whole document instead when no processing instruction came before the document element, so a processing instruction after it was part of the digest. The digest therefore differs only for a document element with no processing instruction before it and at least one after it; with a processing instruction before the document element, earlier versions already digested the element alone and both versions agree. Signatures created by earlier versions over that pattern do not verify by default; `enableLegacyMode()` sets `$objDSig->acceptPre5RootElementDigests`, which also accepts the earlier digest. That option affects verification only: signing, including in legacy mode, always uses the new digest, so earlier versions do not verify new signatures over a document with that pattern. In a mixed-version rollout where documents use that pattern, upgrade verifiers before signers. A reference with no URI or `URI=""` still covers the whole document.
 
@@ -166,9 +168,168 @@ try {
 
 After a `0` result or an exception, `getValidatedNodes()` returns `null`, including when the same object had previously succeeded. The same verification return values and exception behavior apply in legacy mode.
 
+## Upgrading from 3.1.x to 5.0: stored documents and keys
+
+This section collects the changes since 3.1.x that affect documents, keys and
+certificates an application may already have stored. The full lists are in
+[Upgrading from 3.1 to 4.0](#upgrading-from-31-to-40) and
+[Upgrading from 4.0.x to 5.0](#upgrading-from-40x-to-50).
+
+### Signed documents
+
+- **SHA-1 and RIPEMD-160 digests.** 3.1.x signatures that use rsa-sha1,
+  hmac-sha1, a sha1 digest or a ripemd160 digest verify with
+  `$objDSig->enableLegacyMode()`. To accept only RIPEMD-160 digests, add
+  that one entry instead:
+
+  ```php
+  $objDSig = new XMLSecurityDSig();
+  $objDSig->allowedDigestAlgorithms[] = XMLSecurityDSig::RIPEMD160;
+  ```
+
+- **References that relied on 3.1.x removing the Signature.** 3.1.x removed
+  the Signature element from the document before computing every reference
+  digest, so a Reference whose content contained the Signature verified even
+  when none of its transforms excluded it. Since 4.0 the digest is computed
+  over the referenced content as its transforms describe. A Reference whose
+  content does not contain the Signature (for example one that points by ID
+  to a sibling element of the Signature) still verifies, and so does one
+  whose XPath transform excludes the Signature, on the low-level path where
+  XPath transforms are allowed (`enableLegacyMode()` or
+  `allowXPathTransforms`; `verifyDocument()` does not accept XPath
+  transforms in any mode). Only a signature whose referenced content
+  contains the Signature, with no enveloped-signature transform or other
+  transform that excludes it, fails with `Reference validation failed`, in
+  every mode. Re-sign only those documents, with the transform:
+
+  ```php
+  $objDSig->addReference(
+      $doc->documentElement,
+      XMLSecurityDSig::SHA256,
+      array('http://www.w3.org/2000/09/xmldsig#enveloped-signature', XMLSecurityDSig::EXC_C14N)
+  );
+  ```
+
+- **Signature element kept in the document.** `validateReference()` no
+  longer removes the Signature element from the caller's document; see
+  [Upgrading from 3.1 to 4.0](#upgrading-from-31-to-40).
+- **Document element referenced by ID with a trailing processing
+  instruction:** see [Upgrading from 4.0.x to 5.0](#upgrading-from-40x-to-50).
+  Legacy mode also accepts the digest 3.1.x computed.
+- **WithComments references:** only a signature whose original digest
+  included comments inside the referenced content is affected. For the
+  same-document forms (an omitted URI, `URI=""` and `URI="#id"`),
+  verification omits those comments, so the digest does not match; 3.1.x
+  could not verify such signatures either (see the 5.0.0 CHANGELOG).
+  Re-sign those documents. A WithComments signature over content without
+  comments, or with comments only outside the referenced content, is not
+  affected.
+
+### Encrypted documents
+
+- **EncryptedData encrypted directly with RSA-1.5** (no EncryptedKey) does
+  not decrypt with the built-in `XMLSecurityKey` in any mode; see
+  [EncryptedData encrypted directly with RSA-1.5](#encrypteddata-encrypted-directly-with-rsa-15).
+  An RSA-1.5 EncryptedKey with a correctly sized session key still decrypts
+  with `$objenc->enableLegacyMode()` or the explicit opt-in; for a longer
+  session key, see the next item.
+- **RSA-1.5 EncryptedKey with a longer decrypted session key.** 3.1.x used
+  the leading bytes of a decrypted session key that was longer than the data
+  algorithm's key, so a sender that loaded a longer key (for example 48 bytes
+  for AES-256) produced documents that 3.1.x decrypted. Keys created with
+  `generateSessionKey()` have the exact size and are not affected. In 5.0:
+  - Without RSA-1.5 enabled, the document is declined by the algorithm
+    policy before the session key is decrypted, as every RSA-1.5
+    EncryptedKey is.
+  - With RSA-1.5 enabled (`enableLegacyMode()` or the explicit opt-in) and
+    the expected session key size known (`locateKeyInfo()` and
+    `staticLocateKeyInfo()` set it from the data key or the EncryptedData),
+    a decrypted session key of another length is replaced with random bytes
+    of the expected size, and data decryption continues with that key. The
+    built-in path cannot recover the original plaintext. Usually an
+    exception follows, but CBC data can occasionally decrypt to other bytes,
+    which `decryptNode($key, false)` then returns. An exception, or a
+    particular message, is therefore not a reliable way to identify
+    affected documents.
+  - With no expected size set (for example a key from
+    `fromEncryptedKeyElement()` without `setExpectedSessionKeySize()`), a
+    decrypted session key of 16, 24 or 32 bytes is returned and the data key
+    uses its leading bytes, as in 3.1.x. Any other length is replaced with
+    32 random bytes.
+
+  Ask the sender to re-encrypt affected documents. Otherwise convert them
+  in an isolated, controlled process, as described under **Existing
+  documents** in
+  [EncryptedData encrypted directly with RSA-1.5](#encrypteddata-encrypted-directly-with-rsa-15):
+  an `XMLSecurityKey` subclass whose `decryptData()` override performs the
+  RSA-1.5 decryption with a provider you have chosen returns the decrypted
+  session key at its full length, so the conversion can check that length.
+  Load your private key into it, set `isEncrypted = true`, and pass it to
+  `decryptKey()` on the EncryptedKey's `encryptedCtx`; the data key then
+  uses the leading bytes it needs. Re-encrypt the content with AES-GCM and
+  RSA-OAEP, and do not use that reader for incoming documents.
+- **RSA-OAEP keys you construct yourself.** In 3.1.x a key constructed as
+  `XMLSecurityKey::RSA_OAEP` used SHA-1 and MGF1-SHA1. Since 4.0 the
+  constructor selects SHA-256 and MGF1-SHA256, so a hand-built private key
+  no longer decrypts a 3.1.x EncryptedKey that omits the OAEP parameters.
+  Resolve the key from the document (`locateKeyInfo()`), which applies the
+  XML Encryption defaults, or select those defaults on your own key:
+
+  ```php
+  $privateKey = new XMLSecurityKey(XMLSecurityKey::RSA_OAEP, array('type' => 'private'));
+  $privateKey->setOAEPParameters(); // SHA-1 and MGF1-SHA1, empty label
+  $privateKey->loadKey('./path/to/your-private-key.pem', true);
+  ```
+
+  See [RSA-OAEP parameters and compatibility](#rsa-oaep-parameters-and-compatibility).
+
+### Keys and certificates
+
+- **`$objKey->key` holds the key bytes.** In 3.1.x `loadKey()` replaced the
+  public `key` property with an OpenSSL key object for RSA keys and
+  certificates. Since 4.0 it holds the loaded string (the PEM, DER or raw
+  key, or the PEM certificate). Code that passed it to `openssl_*`
+  functions must load an OpenSSL key itself (ext-openssl is optional):
+
+  ```php
+  $handle = openssl_pkey_get_private($objKey->key, $objKey->passphrase);
+  ```
+
+- **Private key passphrase.** 3.1.x read `$objKey->passphrase` once, in
+  `loadKey()`. Since 4.0 the key is parsed when it is used (signing or
+  decryption), with the passphrase set at that time. Set the passphrase
+  before use and keep it set for as long as the key object is used:
+
+  ```php
+  $objKey = new XMLSecurityKey(XMLSecurityKey::RSA_SHA256, array('type' => 'private'));
+  $objKey->passphrase = $passphrase;
+  $objKey->loadKey('./path/to/encrypted-privatekey.pem', true);
+  // Do not clear $objKey->passphrase here; sign() reads it.
+  $objDSig->sign($objKey);
+  ```
+
+- **Local certificate files in `add509Cert()`.** In 3.1.x
+  `add509Cert($path, true, true)` read a local path. A path without a URL
+  scheme now throws `Invalid certificate URL`, and `file://` requires an
+  explicit option. Read the file in the application and pass its contents,
+  or use the `file://` option:
+
+  ```php
+  $objDSig->add509Cert(file_get_contents('./path/to/mycert.pem'));
+  // or
+  $objDSig->add509Cert('file://' . realpath('./path/to/mycert.pem'), true, true,
+      array('allow_file_scheme' => true));
+  ```
+
+- **HMAC verification** returns `1` or `0` instead of a bool, and
+  `verify()` throws when verification cannot be completed; see
+  [Migrating verify() error handling](#migrating-verify-error-handling).
+
 ## Upgrading from 3.1 to 4.0
 
 These items landed in 4.0 and still apply. Items introduced in 5.0 are listed in [Upgrading from 4.0.x to 5.0](#upgrading-from-40x-to-50).
+
+For documents, keys and certificates stored by a 3.1.x application, see [Upgrading from 3.1.x to 5.0: stored documents and keys](#upgrading-from-31x-to-50-stored-documents-and-keys).
 
 ### Platform
 - **PHP 8.0+ required** (was 5.4+)
@@ -448,8 +609,11 @@ the built-in `XMLSecurityKey` does not decrypt it, in any mode:
   capability error before key loading or RSA decryption. Malformed XML or a
   missing CipherValue can still fail earlier, and a provider override can
   handle the operation itself (see **Existing documents** below).
-* RSA-1.5 `EncryptedKey` decryption, and calls to `decryptData()` outside
-  `decryptNode()`, are unchanged.
+* RSA-1.5 `EncryptedKey` decryption and calls to `decryptData()` outside
+  `decryptNode()` are not affected by this restriction. A correctly sized
+  RSA-1.5 session key still decrypts with `enableLegacyMode()` or the
+  explicit opt-in; for longer session keys, see
+  [Encrypted documents](#encrypted-documents).
 
 **Senders:** encrypt the XML content with AES-GCM and wrap the AES key with
 RSA-OAEP in an EncryptedKey (`encryptKey()` with an `XMLSecurityKey::RSA_OAEP`
