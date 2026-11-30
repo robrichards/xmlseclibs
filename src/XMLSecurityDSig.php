@@ -2000,31 +2000,41 @@ class XMLSecurityDSig
         $priorSigNode = $this->sigNode;
         $priorParent = null;
         $priorNextSibling = null;
+        $priorChildren = null;
         $sMethod = null;
         $priorAlgorithm = null;
         $inserted = null;
-        if ($appendToNode != null && $priorSigNode !== null) {
+        if ($appendToNode != null) {
             /*
-             * insertSignature() moves the template rather than copying it
-             * when it already belongs to the target document, so remember
-             * where it was in order to put it back.
+             * Remember the parent's children so that only a Signature added
+             * by this call is removed again, and remember where the template
+             * was: insertSignature() moves the template rather than copying
+             * it when it already belongs to the target document.
              */
-            $priorParent = $priorSigNode->parentNode;
-            $priorNextSibling = $priorSigNode->nextSibling;
+            $priorChildren = new \SplObjectStorage();
+            foreach ($appendToNode->childNodes as $child) {
+                $priorChildren->attach($child);
+            }
+            if ($priorSigNode !== null) {
+                $priorParent = $priorSigNode->parentNode;
+                $priorNextSibling = $priorSigNode->nextSibling;
+            }
         }
         try {
             // If we have a parent node append it now so C14N properly works
             if ($appendToNode != null) {
                 $this->resetXPathObj();
-                $inserted = $this->appendSignature($appendToNode);
-                $lastChild = $appendToNode->lastChild;
-                if (! $inserted instanceof DOMNode && $lastChild instanceof DOMElement) {
-                    $inserted = $lastChild;
+                $returned = $this->appendSignature($appendToNode);
+                $inserted = $this->findAppendedSignature($appendToNode, $priorChildren, $returned);
+                $target = $inserted;
+                if ($target === null && $priorSigNode !== null && $appendToNode->lastChild === $priorSigNode) {
+                    // The template was already a child of the parent.
+                    $target = $priorSigNode;
                 }
-                if (! $lastChild instanceof DOMElement) {
+                if (! $target instanceof DOMElement) {
                     throw new Exception('Cannot locate signature node after append');
                 }
-                $this->sigNode = $lastChild;
+                $this->sigNode = $target;
             }
             list($sInfo, $sMethod) = $this->locateSignInfoForSign();
             $priorAlgorithm = $sMethod->hasAttribute('Algorithm') ? $sMethod->getAttribute('Algorithm') : null;
@@ -2032,6 +2042,11 @@ class XMLSecurityDSig
             $data = $this->canonicalizeData($sInfo, $this->canonicalMethod);
             $sigValue = base64_encode($this->signData($objKey, $data));
             $sigValueNode = $this->createNewSignNode('SignatureValue', $sigValue);
+            if ($infoSibling = $sInfo->nextSibling) {
+                $infoSibling->parentNode->insertBefore($sigValueNode, $infoSibling);
+            } else {
+                $this->sigNode->appendChild($sigValueNode);
+            }
         } catch (\Throwable $e) {
             if ($sMethod !== null) {
                 if ($priorAlgorithm === null) {
@@ -2040,10 +2055,15 @@ class XMLSecurityDSig
                     $sMethod->setAttribute('Algorithm', $priorAlgorithm);
                 }
             }
-            if ($inserted instanceof DOMNode && $inserted->parentNode !== null) {
+            if ($appendToNode != null && $inserted === null) {
+                // appendSignature() may have attached the Signature and then thrown.
+                $inserted = $this->findAppendedSignature($appendToNode, $priorChildren, null);
+            }
+            if ($inserted !== null && $inserted->parentNode !== null) {
                 $inserted->parentNode->removeChild($inserted);
             }
-            if ($inserted === $priorSigNode && $priorParent !== null) {
+            if ($priorParent !== null && $priorSigNode !== null
+                && ($priorSigNode->parentNode !== $priorParent || $priorSigNode->nextSibling !== $priorNextSibling)) {
                 if ($priorNextSibling !== null && $priorNextSibling->parentNode === $priorParent) {
                     $priorParent->insertBefore($priorSigNode, $priorNextSibling);
                 } else {
@@ -2054,11 +2074,39 @@ class XMLSecurityDSig
             $this->resetXPathObj();
             throw $e;
         }
-        if ($infoSibling = $sInfo->nextSibling) {
-            $infoSibling->parentNode->insertBefore($sigValueNode, $infoSibling);
-        } else {
-            $this->sigNode->appendChild($sigValueNode);
+    }
+
+    /**
+     * Find the Signature element that appendSignature() added to $parent.
+     *
+     * Only a ds:Signature child of $parent that was not one of its children
+     * before the call qualifies. The node returned by appendSignature() is
+     * preferred; otherwise exactly one new Signature child must exist.
+     *
+     * @param DOMNode $parent
+     * @param \SplObjectStorage $priorChildren
+     * @param mixed $returned
+     * @return DOMElement|null
+     */
+    private function findAppendedSignature($parent, $priorChildren, $returned)
+    {
+        $isNewSignature = function ($node) use ($parent, $priorChildren) {
+            return $node instanceof DOMElement
+                && $node->parentNode === $parent
+                && $node->localName === 'Signature'
+                && $node->namespaceURI === self::XMLDSIGNS
+                && ! $priorChildren->contains($node);
+        };
+        if ($isNewSignature($returned)) {
+            return $returned;
         }
+        $found = array();
+        foreach ($parent->childNodes as $child) {
+            if ($isNewSignature($child)) {
+                $found[] = $child;
+            }
+        }
+        return count($found) === 1 ? $found[0] : null;
     }
 
     /**

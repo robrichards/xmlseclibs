@@ -7,9 +7,13 @@ signData()), the appended Signature is removed, the signer keeps its
 previous template and the original exception is rethrown. A missing
 canonicalization method is reported before anything is appended. A retry
 with the same signer or with a new signer on the same parent adds exactly
-one Signature, as the last child of the parent, and it verifies. A template
-that already sits in the caller's document is put back where it was. A
-failed sign() without a parent leaves SignatureMethod as it was. Covered in
+one Signature, as the last child of the parent, and it verifies. Only a
+Signature added by the call is removed: when appendSignature() adds
+nothing, throws after adding the Signature, or the SignatureValue cannot be
+inserted, the parent's existing children (including an existing Signature
+element) stay and the original exception is rethrown. A template that
+already sits in the caller's document is put back where it was. A failed
+sign() without a parent leaves SignatureMethod as it was. Covered in
 default and legacy mode.
 --FILE--
 <?php
@@ -19,6 +23,26 @@ use RobRichards\XMLSecLibs\XMLSecurityKey;
 
 class FailOnceSigner extends XMLSecurityDSig {
 	public $failure = null;
+	/* null, 'append-returns-false', 'append-then-throw' or 'value-other-document' */
+	public $mode = null;
+	public $thrown = null;
+	public function appendSignature($parentNode, $insertBefore = false) {
+		if ($this->mode === 'append-returns-false') {
+			return false;
+		}
+		$node = parent::appendSignature($parentNode, $insertBefore);
+		if ($this->mode === 'append-then-throw') {
+			throw $this->thrown = new RuntimeException('appendSignature follow-up step failed');
+		}
+		return $node;
+	}
+	public function createNewSignNode($name, $value = null) {
+		if ($this->mode === 'value-other-document' && $name === 'SignatureValue') {
+			$other = new DOMDocument();
+			return $other->createElementNS(XMLSecurityDSig::XMLDSIGNS, 'ds:SignatureValue', 'x');
+		}
+		return parent::createNewSignNode($name, $value);
+	}
 	public function signData($objKey, $data) {
 		if ($this->failure !== null) {
 			$e = $this->failure;
@@ -148,6 +172,53 @@ foreach (array(false, true) as $legacy) {
 			$mode, $retry, $message, $dom, signatureCount($doc), verify($doc, $legacy));
 	}
 
+	/*
+	 * appendSignature() that adds nothing, appendSignature() that throws
+	 * after adding the Signature, and a SignatureValue that cannot be
+	 * inserted. Existing children of the parent, including an existing
+	 * Signature element, are kept.
+	 */
+	$cases = array(
+		'append-returns-false' => '<keep/>',
+		'append-returns-false-existing-signature' => '<ds:Signature xmlns:ds="' . XMLSecurityDSig::XMLDSIGNS . '"/>',
+		'append-then-throw' => '<keep/>',
+		'value-other-document' => '<keep/>',
+	);
+	foreach ($cases as $name => $lastChild) {
+		$doc = new DOMDocument();
+		$doc->loadXML('<app:Response xmlns:app="urn:example:app" Id="r1"><app:Assertion>ok</app:Assertion>' . $lastChild . '</app:Response>');
+		$before = $doc->saveXML();
+		$kept = $doc->documentElement->lastChild;
+		$s = newSigner($doc, $legacy);
+		$s->mode = ($name === 'append-returns-false-existing-signature') ? 'append-returns-false' : $name;
+		$template = $s->sigNode;
+		$templateXml = $template->ownerDocument->saveXML($template);
+		$thrown = null;
+		try {
+			$s->sign(privateKey($legacy), $doc->documentElement);
+		} catch (Throwable $e) {
+			$thrown = $e;
+		}
+		if ($thrown === null) {
+			$exception = 'none';
+		} elseif ($s->thrown !== null) {
+			$exception = ($thrown === $s->thrown) ? 'original' : 'wrong';
+		} else {
+			$exception = get_class($thrown) . ':' . $thrown->getMessage();
+		}
+		$child = ($kept->parentNode === $doc->documentElement && $doc->documentElement->lastChild === $kept) ? 'kept' : 'lost';
+		$dom = ($doc->saveXML() === $before) ? 'same' : 'changed';
+		$state = ($s->sigNode === $template
+			&& $template->ownerDocument->saveXML($template) === $templateXml) ? 'same' : 'changed';
+		if ($kept->parentNode !== null) {
+			$kept->parentNode->removeChild($kept);
+		}
+		$s = newSigner($doc, $legacy);
+		$s->sign(privateKey($legacy), $doc->documentElement);
+		printf("%s %s: exception=%s child=%s dom=%s signer=%s signatures=%d verify=%s\n",
+			$mode, $name, $exception, $child, $dom, $state, signatureCount($doc), verify($doc, $legacy));
+	}
+
 	/* A template already placed in the caller's document is put back. */
 	$doc = newDoc();
 	$s = newSigner($doc, $legacy);
@@ -188,6 +259,10 @@ default signdata-exception same: exception=ok dom=same signer=same signatures=1 
 default signdata-exception fresh: exception=ok dom=same signer=same signatures=1 verify=ok
 default no-canonical-method same: message=Canonicalization method has not been set dom=same signatures=1 verify=ok
 default no-canonical-method fresh: message=Canonicalization method has not been set dom=same signatures=1 verify=ok
+default append-returns-false: exception=Exception:Cannot locate signature node after append child=kept dom=same signer=same signatures=1 verify=ok
+default append-returns-false-existing-signature: exception=Exception:Cannot locate signature node after append child=kept dom=same signer=same signatures=1 verify=ok
+default append-then-throw: exception=original child=kept dom=same signer=same signatures=1 verify=ok
+default value-other-document: exception=DOMException:Wrong Document Error child=kept dom=same signer=same signatures=1 verify=ok
 default template-in-document: dom=same template=restored
 default no-parent: algorithm=absent signatures=1 verify=ok
 legacy unloaded-key same: exception=ok dom=same signer=same signatures=1 verify=ok
@@ -198,5 +273,9 @@ legacy signdata-exception same: exception=ok dom=same signer=same signatures=1 v
 legacy signdata-exception fresh: exception=ok dom=same signer=same signatures=1 verify=ok
 legacy no-canonical-method same: message=Canonicalization method has not been set dom=same signatures=1 verify=ok
 legacy no-canonical-method fresh: message=Canonicalization method has not been set dom=same signatures=1 verify=ok
+legacy append-returns-false: exception=Exception:Cannot locate signature node after append child=kept dom=same signer=same signatures=1 verify=ok
+legacy append-returns-false-existing-signature: exception=Exception:Cannot locate signature node after append child=kept dom=same signer=same signatures=1 verify=ok
+legacy append-then-throw: exception=original child=kept dom=same signer=same signatures=1 verify=ok
+legacy value-other-document: exception=DOMException:Wrong Document Error child=kept dom=same signer=same signatures=1 verify=ok
 legacy template-in-document: dom=same template=restored
 legacy no-parent: algorithm=absent signatures=1 verify=ok
