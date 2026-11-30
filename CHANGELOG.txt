@@ -28,9 +28,12 @@ Bug Fixes:
   removed, the signer keeps its previous template and SignatureMethod, and
   the original exception is rethrown, so a retry with the same or a new
   signer adds exactly one Signature. Only a Signature added by that call
-  is removed; the parent's existing children are left in place. A missing canonicalization method or
-  an incomplete SignedInfo template is now reported before anything is
-  appended. This applies in legacy mode as well.
+  is removed; the parent's existing children are left in place. A
+  SignatureValue insertion that returns false (DOMDocument
+  strictErrorChecking off) is reported as an exception and rolled back. A
+  missing canonicalization method or an incomplete SignedInfo template is
+  now reported before anything is appended. This applies in legacy mode as
+  well.
 - Decrypted Element and Content data is now parsed in the namespace context
   of the EncryptedData's parent, so prefixes and default namespaces inherited
   from ancestors resolve as they did before encryption. Existing ciphertext

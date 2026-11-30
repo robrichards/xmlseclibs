@@ -2013,7 +2013,7 @@ class XMLSecurityDSig
              */
             $priorChildren = new \SplObjectStorage();
             foreach ($appendToNode->childNodes as $child) {
-                $priorChildren->attach($child);
+                $priorChildren[$child] = true;
             }
             if ($priorSigNode !== null) {
                 $priorParent = $priorSigNode->parentNode;
@@ -2043,9 +2043,13 @@ class XMLSecurityDSig
             $sigValue = base64_encode($this->signData($objKey, $data));
             $sigValueNode = $this->createNewSignNode('SignatureValue', $sigValue);
             if ($infoSibling = $sInfo->nextSibling) {
-                $infoSibling->parentNode->insertBefore($sigValueNode, $infoSibling);
+                $added = $infoSibling->parentNode->insertBefore($sigValueNode, $infoSibling);
             } else {
-                $this->sigNode->appendChild($sigValueNode);
+                $added = $this->sigNode->appendChild($sigValueNode);
+            }
+            // With strictErrorChecking off, DOM methods return false instead of throwing.
+            if (! $added instanceof DOMNode) {
+                throw new Exception('Cannot add SignatureValue to the Signature');
             }
         } catch (\Throwable $e) {
             if ($sMethod !== null) {
@@ -2095,7 +2099,7 @@ class XMLSecurityDSig
                 && $node->parentNode === $parent
                 && $node->localName === 'Signature'
                 && $node->namespaceURI === self::XMLDSIGNS
-                && ! $priorChildren->contains($node);
+                && ! isset($priorChildren[$node]);
         };
         if ($isNewSignature($returned)) {
             return $returned;
