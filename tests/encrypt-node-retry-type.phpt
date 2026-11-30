@@ -1,5 +1,5 @@
 --TEST--
-encryptNode() failing with a different Type keeps the Type, EncryptionMethod and CipherValue of the earlier result
+encryptNode() failing with a different Type keeps the Type, EncryptionMethod and CipherValue of the earlier result, including when replacement fails
 --FILE--
 <?php
 require(dirname(__FILE__) . '/../xmlseclibs.php');
@@ -79,6 +79,56 @@ foreach ($cases as $case) {
             ' decrypt=', (decryptCopy($retry, $algorithm, $material, $legacy) === $expectedOutput ? 'yes' : 'no'),
             "\n";
     }
+
+    /* Replacement that cannot complete: Content result kept, source child
+     * detached, then a retry with Element and $replace = true. */
+    $doc = new DOMDocument();
+    $doc->loadXML('<root><child a="1">payload</child></root>');
+    $child = $doc->getElementsByTagName('child')->item(0);
+    $enc = newEnc($legacy);
+    $enc->setNode($child);
+    $enc->type = XMLSecEnc::Content;
+    $key = new XMLSecurityKey($algorithm);
+    $material = $key->generateSessionKey();
+    $first = $enc->encryptNode($key, false);
+    $before = $first->C14N();
+    $child->parentNode->removeChild($child);
+    $enc->type = XMLSecEnc::Element;
+    try {
+        $enc->encryptNode($key, true);
+        $failed = 'no exception';
+    } catch (Exception $e) {
+        $failed = $e->getMessage();
+    }
+    echo $label, ' detached Element: ', $failed,
+        ' type=', ($first->getAttribute('Type') === XMLSecEnc::Content ? 'kept' : 'changed'),
+        ' unchanged=', ($first->C14N() === $before ? 'yes' : 'no'),
+        ' decrypt=', (decryptCopy($first, $algorithm, $material, $legacy) === '<parent>payload</parent>' ? 'yes' : 'no'),
+        "\n";
+
+    /* Element result kept, then a retry with Content and $replace = true on
+     * a document node, which has no owner document. */
+    $doc = new DOMDocument();
+    $doc->loadXML('<root><child a="1">payload</child></root>');
+    $enc = newEnc($legacy);
+    $enc->setNode($doc->getElementsByTagName('child')->item(0));
+    $enc->type = XMLSecEnc::Element;
+    $first = $enc->encryptNode($key, false);
+    $before = $first->C14N();
+    $enc->setNode($doc);
+    $enc->type = XMLSecEnc::Content;
+    try {
+        $enc->encryptNode($key, true);
+        $failed = 'no exception';
+    } catch (Exception $e) {
+        $failed = $e->getMessage();
+    }
+    echo $label, ' document Content: ', $failed,
+        ' type=', ($first->getAttribute('Type') === XMLSecEnc::Element ? 'kept' : 'changed'),
+        ' unchanged=', ($first->C14N() === $before ? 'yes' : 'no'),
+        ' decrypt=', (decryptCopy($first, $algorithm, $material, $legacy) === '<parent><child a="1">payload</child></parent>' ? 'yes' : 'no'),
+        ' source=', ($doc->saveXML($doc->documentElement) === '<root><child a="1">payload</child></root>' ? 'intact' : 'changed'),
+        "\n";
 }
 ?>
 --EXPECT--
@@ -86,11 +136,17 @@ default Element: Key is not loaded type=kept unchanged=yes decrypt=yes
 default Element retry: type=updated decrypt=yes
 default Content: Key is not loaded type=kept unchanged=yes decrypt=yes
 default Content retry: type=updated decrypt=yes
+default detached Element: Cannot replace node without a parent type=kept unchanged=yes decrypt=yes
+default document Content: Cannot resolve owner document for encryption type=kept unchanged=yes decrypt=yes source=intact
 legacy Element: Key is not loaded type=kept unchanged=yes decrypt=yes
 legacy Element retry: type=updated decrypt=yes
 legacy Content: Key is not loaded type=kept unchanged=yes decrypt=yes
 legacy Content retry: type=updated decrypt=yes
+legacy detached Element: Cannot replace node without a parent type=kept unchanged=yes decrypt=yes
+legacy document Content: Cannot resolve owner document for encryption type=kept unchanged=yes decrypt=yes source=intact
 legacy-cbc Element: Key is not loaded type=kept unchanged=yes decrypt=yes
 legacy-cbc Element retry: type=updated decrypt=yes
 legacy-cbc Content: Key is not loaded type=kept unchanged=yes decrypt=yes
 legacy-cbc Content retry: type=updated decrypt=yes
+legacy-cbc detached Element: Cannot replace node without a parent type=kept unchanged=yes decrypt=yes
+legacy-cbc document Content: Cannot resolve owner document for encryption type=kept unchanged=yes decrypt=yes source=intact

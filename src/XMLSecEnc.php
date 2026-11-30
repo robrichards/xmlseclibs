@@ -370,6 +370,17 @@ class XMLSecEnc
             throw new Exception('Error locating CipherData element within template');
         }
 
+        /* Check what replacement needs before changing the template. */
+        if ($replace) {
+            if ($this->type === self::Element) {
+                if ($this->rawNode->nodeType != XML_DOCUMENT_NODE && $this->rawNode->parentNode === null) {
+                    throw new Exception('Cannot replace node without a parent');
+                }
+            } elseif ($this->rawNode->ownerDocument === null) {
+                throw new Exception('Cannot resolve owner document for encryption');
+            }
+        }
+
         /* Encrypt before changing the template, so a failed call leaves it reusable
          * and leaves Type, EncryptionMethod and CipherValue from an earlier call as they were. */
         $encrypted = $objKey->encryptData($data);
@@ -377,12 +388,17 @@ class XMLSecEnc
             throw new Exception('Failure encrypting Data');
         }
 
+        /* Record the template state so it can be restored if replacement fails. */
+        $prevType = $root->hasAttribute('Type') ? $root->getAttribute('Type') : null;
+        $prevCipherValue = $cipherValue->textContent;
+        $prevMethods = array();
         $child = $root->firstChild;
         while ($child !== null) {
             $next = $child->nextSibling;
             if ($child instanceof DOMElement
                 && $child->localName === 'EncryptionMethod'
                 && $child->namespaceURI === self::XMLENCNS) {
+                $prevMethods[] = array($child, $next);
                 $root->removeChild($child);
             }
             $child = $next;
@@ -391,44 +407,77 @@ class XMLSecEnc
         $root->insertBefore($encMethod, $root->firstChild);
         $cipherValue->textContent = base64_encode($encrypted);
 
-        if ($replace) {
-            switch ($this->type) {
-                case (self::Element):
-                    if ($this->rawNode->nodeType == XML_DOCUMENT_NODE) {
-                        return $this->encdoc;
-                    }
-                    $ownerDoc = $this->rawNode->ownerDocument;
-                    if ($ownerDoc === null) {
-                        throw new Exception('Cannot resolve owner document for encryption');
-                    }
-                    $importEnc = $ownerDoc->importNode($root, true);
-                    if (! $importEnc instanceof DOMElement) {
-                        throw new Exception('Error importing EncryptedData element');
-                    }
-                    if ($this->rawNode->parentNode === null) {
-                        throw new Exception('Cannot replace node without a parent');
-                    }
-                    $this->rawNode->parentNode->replaceChild($importEnc, $this->rawNode);
-                    return $importEnc;
-                case (self::Content):
-                    $ownerDoc = $this->rawNode->ownerDocument;
-                    if ($ownerDoc === null) {
-                        throw new Exception('Cannot resolve owner document for encryption');
-                    }
-                    $importEnc = $ownerDoc->importNode($root, true);
-                    if (! $importEnc instanceof DOMElement) {
-                        throw new Exception('Error importing EncryptedData element');
-                    }
-                    while ($this->rawNode->firstChild) {
-                        $this->rawNode->removeChild($this->rawNode->firstChild);
-                    }
-                    $this->rawNode->appendChild($importEnc);
-                    return $importEnc;
-                default:
-                    throw new Exception('Type is currently not supported');
-            }
+        if (! $replace) {
+            return $root;
         }
-        return $root;
+        try {
+            return $this->replaceWithEncryptedData($root);
+        } catch (\Throwable $e) {
+            if ($encMethod->parentNode === $root) {
+                $root->removeChild($encMethod);
+            }
+            foreach (array_reverse($prevMethods) as $entry) {
+                list($method, $next) = $entry;
+                if ($next !== null && $next->parentNode === $root) {
+                    $root->insertBefore($method, $next);
+                } else {
+                    $root->appendChild($method);
+                }
+            }
+            if ($prevType === null) {
+                $root->removeAttribute('Type');
+            } else {
+                $root->setAttribute('Type', $prevType);
+            }
+            $cipherValue->textContent = $prevCipherValue;
+            throw $e;
+        }
+    }
+
+    /**
+     * Put the EncryptedData element in place of the node being encrypted.
+     *
+     * @param DOMElement $root The EncryptedData element of the template.
+     * @return DOMElement|DOMDocument
+     * @throws Exception
+     */
+    private function replaceWithEncryptedData(DOMElement $root)
+    {
+        switch ($this->type) {
+            case (self::Element):
+                if ($this->rawNode->nodeType == XML_DOCUMENT_NODE) {
+                    return $this->encdoc;
+                }
+                $ownerDoc = $this->rawNode->ownerDocument;
+                if ($ownerDoc === null) {
+                    throw new Exception('Cannot resolve owner document for encryption');
+                }
+                $importEnc = $ownerDoc->importNode($root, true);
+                if (! $importEnc instanceof DOMElement) {
+                    throw new Exception('Error importing EncryptedData element');
+                }
+                if ($this->rawNode->parentNode === null) {
+                    throw new Exception('Cannot replace node without a parent');
+                }
+                $this->rawNode->parentNode->replaceChild($importEnc, $this->rawNode);
+                return $importEnc;
+            case (self::Content):
+                $ownerDoc = $this->rawNode->ownerDocument;
+                if ($ownerDoc === null) {
+                    throw new Exception('Cannot resolve owner document for encryption');
+                }
+                $importEnc = $ownerDoc->importNode($root, true);
+                if (! $importEnc instanceof DOMElement) {
+                    throw new Exception('Error importing EncryptedData element');
+                }
+                while ($this->rawNode->firstChild) {
+                    $this->rawNode->removeChild($this->rawNode->firstChild);
+                }
+                $this->rawNode->appendChild($importEnc);
+                return $importEnc;
+            default:
+                throw new Exception('Type is currently not supported');
+        }
     }
 
     /**

@@ -154,8 +154,11 @@ Bug Fixes:
 - XMLSecEnc::encryptNode() writes the Type attribute together with
   EncryptionMethod and CipherValue, after encryption succeeds. Previously a
   call that failed with a different Type changed the Type attribute of the
-  EncryptedData returned by an earlier call on the same instance. This
-  applies in legacy mode as well.
+  EncryptedData returned by an earlier call on the same instance. With
+  $replace = true, a node without a parent (Element) or a document node
+  (Content) is rejected before the template changes, and if replacing the
+  node fails the template's Type, EncryptionMethod and CipherValue are
+  restored. This applies in legacy mode as well.
 - RSA-OAEP xenc:KeySize accepts xs:integer forms (optional leading plus,
   leading zeros, and surrounding whitespace). When present, it must match
   the RSA modulus size in bits. A mismatch uses the generic decryption
