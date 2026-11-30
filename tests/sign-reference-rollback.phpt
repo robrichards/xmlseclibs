@@ -193,6 +193,106 @@ foreach ($textCases as $case) {
 		' warnings=', count($warnings),
 		' verify=', verify($doc, $dsig), "\n";
 }
+/*
+ * An overwritten ID attribute that the caller registered with
+ * setIdAttribute() or setIdAttributeNS() is still registered after the
+ * rollback, so getElementById() finds the same element. An attribute that
+ * was not registered stays unregistered, and an xml:id the caller
+ * unregistered with setIdAttributeNS(..., false) stays unregistered.
+ * Covered in default and legacy mode, followed by a successful
+ * Reference to the same element that signs and verifies.
+ */
+function idSigner($legacy) {
+	$dsig = new XMLSecurityDSig();
+	if ($legacy) {
+		$dsig->enableLegacyMode();
+	}
+	$dsig->setCanonicalMethod(XMLSecurityDSig::EXC_C14N);
+	return $dsig;
+}
+function idKey($legacy, $type) {
+	$k = new XMLSecurityKey($legacy ? XMLSecurityKey::RSA_SHA1 : XMLSecurityKey::RSA_SHA256, array('type' => $type));
+	if ($type === 'private') {
+		$k->loadKey(dirname(__FILE__) . '/privkey.pem', true);
+	} else {
+		$k->loadKey(dirname(__FILE__) . '/mycert.pem', true, true);
+	}
+	return $k;
+}
+function idVerify($doc, $dsig, $legacy) {
+	$dsig->sign(idKey($legacy, 'private'));
+	$dsig->appendSignature($doc->documentElement);
+	$reloaded = new DOMDocument();
+	$reloaded->loadXML($doc->saveXML());
+	$verifier = idSigner($legacy);
+	$verifier->idKeys = array('wsu:Id', 'ID', 'xml:id');
+	$verifier->idNS = array('wsu' => WSU);
+	try {
+		$nodes = $verifier->verifyDocument(idKey($legacy, 'public'), $reloaded);
+	} catch (Exception $e) {
+		return 'fail:' . $e->getMessage();
+	}
+	return (is_array($nodes) && count($nodes) === 2) ? 'ok' : 'bad-count';
+}
+
+const XMLNS = 'http://www.w3.org/XML/1998/namespace';
+/* xml:id is an ID without registration; the caller can unregister it. */
+$xmlIdOptions = array('prefix' => 'xml', 'prefix_ns' => XMLNS, 'id_name' => 'id');
+$idCases = array(
+	/* label, attribute markup, register, addReference options */
+	array('id-plain-registered', 'Id="original"', array(null, 'Id'), null),
+	array('id-custom-registered', 'ID="original"', array(null, 'ID'), array('id_name' => 'ID')),
+	array('id-ns-registered', 'wsu:Id="original"', array(WSU, 'Id'), $nsOptions),
+	array('id-plain-unregistered', 'Id="original"', null, null),
+	array('xmlid-registered', 'xml:id="original"', null, $xmlIdOptions),
+	array('xmlid-unregistered', 'xml:id="original"', array(XMLNS, 'id', false), $xmlIdOptions),
+);
+foreach (array(false, true) as $legacy) {
+	$mode = $legacy ? 'legacy' : 'default';
+	$digest = $legacy ? XMLSecurityDSig::SHA1 : XMLSecurityDSig::SHA256;
+	foreach ($idCases as $case) {
+		list($label, $markup, $register, $options) = $case;
+		$doc = new DOMDocument();
+		$doc->loadXML('<?xml version="1.0"?><root xmlns:wsu="' . WSU . '"><good>stable</good><target ' . $markup . '>payload</target></root>');
+		$target = $doc->getElementsByTagName('target')->item(0);
+		if ($register !== null) {
+			$isId = isset($register[2]) ? $register[2] : true;
+			if ($register[0] === null) {
+				$target->setIdAttribute($register[1], $isId);
+			} else {
+				$target->setIdAttributeNS($register[0], $register[1], $isId);
+			}
+		}
+		$dsig = idSigner($legacy);
+		$dsig->addReference($doc->getElementsByTagName('good')->item(0), $digest, array(XMLSecurityDSig::EXC_C14N));
+		$beforeInfo = signedInfo($dsig)->C14N();
+		$beforeAttrs = attrState($target);
+		$opts = is_array($options) ? $options : array();
+		$opts['overwrite'] = true;
+		$gotMsg = '';
+		try {
+			$dsig->addReference($target, 'urn:example:unsupported-digest', array(XMLSecurityDSig::EXC_C14N), $opts);
+			$gotMsg = 'none';
+		} catch (Exception $e) {
+			$gotMsg = $e->getMessage();
+		}
+		$exception = ($gotMsg === 'Cannot validate digest: Unsupported Algorithm <urn:example:unsupported-digest>') ? 'ok' : $gotMsg;
+		$attr = isset($opts['prefix_ns'])
+			? $target->getAttributeNodeNS($opts['prefix_ns'], $opts['id_name'])
+			: $target->getAttributeNode(isset($opts['id_name']) ? $opts['id_name'] : 'Id');
+		$value = ($attr instanceof DOMAttr) ? $attr->value : '(missing)';
+		$found = $doc->getElementById('original');
+		$byId = ($found === null) ? 'none' : ($found->isSameNode($target) ? 'same' : 'other');
+		$isId = ($attr instanceof DOMAttr && $attr->isId()) ? 'yes' : 'no';
+		$sameInfo = (signedInfo($dsig)->C14N() === $beforeInfo) ? 'same' : 'DIFF';
+		$sameAttrs = (attrState($target) === $beforeAttrs) ? 'same' : 'DIFF';
+		$refs = referenceCount($dsig);
+		$dsig->addReference($target, $digest, array(XMLSecurityDSig::EXC_C14N), $opts);
+		printf("%s %s: exception=%s value=%s byid=%s isid=%s refs=%d signedinfo=%s attrs=%s verify=%s\n",
+			$mode, $label, $exception, $value, $byId, $isId, $refs, $sameInfo, $sameAttrs,
+			idVerify($doc, $dsig, $legacy));
+	}
+}
 ?>
 --EXPECTF--
 dom-plain-absent: exception=ok refs=1 signedinfo=same attrs=same verify=ok
@@ -214,3 +314,15 @@ prefix-inherited-conflict: exception=ok refs=1 signedinfo=same c14n=same warning
 prefix-local-conflict: exception=ok refs=1 signedinfo=same c14n=same warnings=0 verify=ok
 prefix-inherited-overwrite: exception=ok refs=1 signedinfo=same c14n=same warnings=0 verify=ok
 prefix-local-overwrite: exception=ok refs=1 signedinfo=same c14n=same warnings=0 verify=ok
+default id-plain-registered: exception=ok value=original byid=same isid=yes refs=1 signedinfo=same attrs=same verify=ok
+default id-custom-registered: exception=ok value=original byid=same isid=yes refs=1 signedinfo=same attrs=same verify=ok
+default id-ns-registered: exception=ok value=original byid=same isid=yes refs=1 signedinfo=same attrs=same verify=ok
+default id-plain-unregistered: exception=ok value=original byid=none isid=no refs=1 signedinfo=same attrs=same verify=ok
+default xmlid-registered: exception=ok value=original byid=same isid=yes refs=1 signedinfo=same attrs=same verify=ok
+default xmlid-unregistered: exception=ok value=original byid=none isid=no refs=1 signedinfo=same attrs=same verify=ok
+legacy id-plain-registered: exception=ok value=original byid=same isid=yes refs=1 signedinfo=same attrs=same verify=ok
+legacy id-custom-registered: exception=ok value=original byid=same isid=yes refs=1 signedinfo=same attrs=same verify=ok
+legacy id-ns-registered: exception=ok value=original byid=same isid=yes refs=1 signedinfo=same attrs=same verify=ok
+legacy id-plain-unregistered: exception=ok value=original byid=none isid=no refs=1 signedinfo=same attrs=same verify=ok
+legacy xmlid-registered: exception=ok value=original byid=same isid=yes refs=1 signedinfo=same attrs=same verify=ok
+legacy xmlid-unregistered: exception=ok value=original byid=none isid=no refs=1 signedinfo=same attrs=same verify=ok
