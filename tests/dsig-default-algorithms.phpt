@@ -95,7 +95,7 @@ echo 'DIG-SHA1 doc: ', highLevel($digSha1, XMLSecurityKey::RSA_SHA256), "\n";
 echo 'HMAC-SHA1 low: ', lowLevel($hmacSha1, XMLSecurityKey::HMAC_SHA1), "\n";
 echo 'RIPEMD low: ', lowLevel($ripemd, XMLSecurityKey::RSA_SHA256), "\n";
 
-/* enableLegacyMode() adds the SHA-1 algorithms (not RIPEMD-160). */
+/* enableLegacyMode() adds the SHA-1 algorithms and the RIPEMD-160 digest. */
 echo 'LEGACY RSA-SHA1 low: ', lowLevel($rsaSha1, XMLSecurityKey::RSA_SHA1, $legacy), "\n";
 echo 'LEGACY RSA-SHA1 doc: ', highLevel($rsaSha1, XMLSecurityKey::RSA_SHA1, $legacy), "\n";
 echo 'LEGACY DIG-SHA1 low: ', lowLevel($digSha1, XMLSecurityKey::RSA_SHA256, $legacy), "\n";
@@ -103,12 +103,13 @@ echo 'LEGACY DIG-SHA1 doc: ', highLevel($digSha1, XMLSecurityKey::RSA_SHA256, $l
 echo 'LEGACY HMAC-SHA1 low: ', lowLevel($hmacSha1, XMLSecurityKey::HMAC_SHA1, $legacy), "\n";
 echo 'LEGACY SHA256 low: ', lowLevel($sha256, XMLSecurityKey::RSA_SHA256, $legacy), "\n";
 echo 'LEGACY RIPEMD low: ', lowLevel($ripemd, XMLSecurityKey::RSA_SHA256, $legacy), "\n";
+echo 'LEGACY RIPEMD doc: ', highLevel($ripemd, XMLSecurityKey::RSA_SHA256, $legacy), "\n";
 
 $d = new XMLSecurityDSig();
 $d->enableLegacyMode();
 $d->enableLegacyMode();
 echo 'LEGACY SIG LIST: ', ($d->allowedSignatureAlgorithms === array_merge(XMLSecurityDSig::DEFAULT_SIGNATURE_ALGORITHMS, array(XMLSecurityKey::RSA_SHA1, XMLSecurityKey::HMAC_SHA1)) ? 'yes' : 'no'), "\n";
-echo 'LEGACY DIG LIST: ', ($d->allowedDigestAlgorithms === array(XMLSecurityDSig::SHA256, XMLSecurityDSig::SHA384, XMLSecurityDSig::SHA512, XMLSecurityDSig::SHA1) ? 'yes' : 'no'), "\n";
+echo 'LEGACY DIG LIST: ', ($d->allowedDigestAlgorithms === array(XMLSecurityDSig::SHA256, XMLSecurityDSig::SHA384, XMLSecurityDSig::SHA512, XMLSecurityDSig::SHA1, XMLSecurityDSig::RIPEMD160) ? 'yes' : 'no'), "\n";
 
 /* Explicit full lists accept every supported algorithm on both flows. */
 echo 'ALL RSA-SHA1 low: ', lowLevel($rsaSha1, XMLSecurityKey::RSA_SHA1, $allLists), "\n";
@@ -154,7 +155,8 @@ LEGACY DIG-SHA1 low: OK
 LEGACY DIG-SHA1 doc: OK
 LEGACY HMAC-SHA1 low: OK
 LEGACY SHA256 low: OK
-LEGACY RIPEMD low: DigestMethod algorithm is not allowed: 'http://www.w3.org/2001/04/xmlenc#ripemd160'
+LEGACY RIPEMD low: OK
+LEGACY RIPEMD doc: OK
 LEGACY SIG LIST: yes
 LEGACY DIG LIST: yes
 ALL RSA-SHA1 low: OK

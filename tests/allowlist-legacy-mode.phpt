@@ -80,7 +80,7 @@ $d->enableLegacyMode()->enableLegacyMode();
 echo 'CUSTOM+LEGACY SIG: '.($d->allowedSignatureAlgorithms === array(
     XMLSecurityKey::RSA_SHA512, XMLSecurityKey::RSA_SHA1, XMLSecurityKey::HMAC_SHA1) ? 'yes' : 'no')."\n";
 echo 'CUSTOM+LEGACY DIGEST: '.($d->allowedDigestAlgorithms === array(
-    XMLSecurityDSig::SHA512, XMLSecurityDSig::SHA1) ? 'yes' : 'no')."\n";
+    XMLSecurityDSig::SHA512, XMLSecurityDSig::SHA1, XMLSecurityDSig::RIPEMD160) ? 'yes' : 'no')."\n";
 
 /* Legacy plus the explicit full lists: unchanged, nothing duplicated. */
 $d = new XMLSecurityDSig();
