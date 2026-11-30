@@ -453,6 +453,25 @@ BREAKING CHANGES:
   XMLSecurityKey::DIRECT_RSA15_DECRYPTION_UNSUPPORTED keep their messages,
   and exceptions thrown by a custom decryptData() implementation propagate
   unchanged. decryptNode() with $replace false is unchanged.
+- Upgrading from 3.1.x: the following changes since 3.1.x affect stored
+  documents, keys and certificates, in default and legacy mode. The README
+  section "Upgrading from 3.1.x to 5.0: stored documents and keys" lists
+  them with examples.
+  XMLSecurityKey::$key holds the loaded key or certificate string; 3.1.x
+  replaced it with an OpenSSL key object for RSA keys and certificates.
+  The private key passphrase is read when the key is used for signing or
+  decryption, not in loadKey(), so it must stay set while the key is used.
+  add509Cert() with $isURL true no longer reads a path without a URL
+  scheme ("Invalid certificate URL"); pass the certificate contents, or a
+  file:// URL with the allow_file_scheme option.
+  A Reference to an enveloped Signature that does not list the
+  enveloped-signature transform fails validation; 3.1.x removed the
+  Signature before every reference digest. Re-sign those documents.
+  An RSA-1.5 EncryptedKey whose decrypted session key is longer than the
+  data algorithm's key size no longer decrypts ("Failure decrypting Data");
+  3.1.x used the leading bytes. Keys from generateSessionKey() have the
+  exact size. Re-encrypt affected documents, or convert them in a
+  controlled process as described in the README.
 
 Compatibility:
 - omit_uri on a nested element now throws an Exception before a Reference

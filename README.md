@@ -41,6 +41,8 @@ xmlseclibs requires PHP version 8.3 or greater and phpseclib 3.0.58 or later. Op
 
 This release requires PHP 8.3 or later (4.0.x required PHP 8.0 or later) and phpseclib 3.0.58 or later (4.0.2 required 3.0.57 or later).
 
+Upgrading from 3.1.x? Also read [Upgrading from 3.1.x to 5.0: stored documents and keys](#upgrading-from-31x-to-50-stored-documents-and-keys).
+
 - The algorithm allowlists are always arrays and default to `DEFAULT_*` for `verify()`, `validateReference()`, and decryption, not only for `verifyDocument()`. In 4.0.x, a null algorithm allowlist skipped the corresponding list check during low-level signature verification, digest validation, or decryption. RSA-1.5 key transport still required its separate opt-in. In 4.0.x, `verifyDocument()` used the corresponding default for each allowlist set to null. In 5.0, assigning or passing `null` throws a `TypeError`. SHA-1 signatures, SHA-1 and RIPEMD-160 digests, and AES-CBC or TripleDES-CBC data decryption need `enableLegacyMode()` or entries on the corresponding list. See [Migrating null algorithm allowlists](#migrating-null-algorithm-allowlists).
 - `verify()` and `verifySignature()` return only `1` or `0`; a processing error throws instead of returning `-1`. See [Migrating verify() error handling](#migrating-verify-error-handling). The same return values and exception behavior apply in legacy mode.
 - Removed methods: `XMLSecurityDSig::generate_GUID()` (use `generateGUID()`) and `XMLSecurityKey::getAlgorith()` (use `getAlgorithm()`). `XMLSecurityDSig::appendCert()` was an empty stub: remove the call, or use `add509Cert()` if you intended to add a certificate.
@@ -166,9 +168,133 @@ try {
 
 After a `0` result or an exception, `getValidatedNodes()` returns `null`, including when the same object had previously succeeded. The same verification return values and exception behavior apply in legacy mode.
 
+## Upgrading from 3.1.x to 5.0: stored documents and keys
+
+This section collects the changes since 3.1.x that affect documents, keys and
+certificates an application may already have stored. The full lists are in
+[Upgrading from 3.1 to 4.0](#upgrading-from-31-to-40) and
+[Upgrading from 4.0.x to 5.0](#upgrading-from-40x-to-50).
+
+### Signed documents
+
+- **SHA-1 and RIPEMD-160 digests.** 3.1.x signatures that use rsa-sha1,
+  hmac-sha1, a sha1 digest or a ripemd160 digest verify with
+  `$objDSig->enableLegacyMode()`. To accept only RIPEMD-160 digests, add
+  that one entry instead:
+
+  ```php
+  $objDSig = new XMLSecurityDSig();
+  $objDSig->allowedDigestAlgorithms[] = XMLSecurityDSig::RIPEMD160;
+  ```
+
+- **References without an enveloped-signature transform.** 3.1.x removed the
+  Signature element from the document before computing every reference
+  digest, so an enveloped signature verified even when its Reference did not
+  list the enveloped-signature transform. Since 4.0 the digest is computed
+  over the transforms the Reference lists, and such signatures fail with
+  `Reference validation failed` in every mode, including legacy mode.
+  Re-sign those documents with the transform:
+
+  ```php
+  $objDSig->addReference(
+      $doc->documentElement,
+      XMLSecurityDSig::SHA256,
+      array('http://www.w3.org/2000/09/xmldsig#enveloped-signature', XMLSecurityDSig::EXC_C14N)
+  );
+  ```
+
+- **Signature element kept in the document.** `validateReference()` no
+  longer removes the Signature element from the caller's document; see
+  [Upgrading from 3.1 to 4.0](#upgrading-from-31-to-40).
+- **Document element referenced by ID with a trailing processing
+  instruction:** see [Upgrading from 4.0.x to 5.0](#upgrading-from-40x-to-50).
+  Legacy mode also accepts the digest 3.1.x computed.
+- **WithComments references over XML that contains comments:** earlier
+  versions signed these with a digest they could not verify themselves (see
+  the 5.0.0 CHANGELOG). Re-sign them with 5.0.
+
+### Encrypted documents
+
+- **EncryptedData encrypted directly with RSA-1.5** (no EncryptedKey) does
+  not decrypt with the built-in `XMLSecurityKey` in any mode; see
+  [EncryptedData encrypted directly with RSA-1.5](#encrypteddata-encrypted-directly-with-rsa-15).
+  An RSA-1.5 EncryptedKey still decrypts with `$objenc->enableLegacyMode()`.
+- **RSA-1.5 EncryptedKey with a longer decrypted session key.** The
+  decrypted session key must be exactly the size of the data algorithm's key
+  (16, 24 or 32 bytes). 3.1.x used the first bytes of a longer key, so a
+  sender that loaded a longer key (for example 48 bytes for AES-256) produced
+  an EncryptedKey that 3.1.x decrypted. In 5.0 that document fails with
+  `Failure decrypting Data` in every mode, including legacy mode. Keys
+  created with `generateSessionKey()` have the exact size and are not
+  affected. There is no setting that accepts these documents. Ask the sender
+  to re-encrypt them. Otherwise convert them in an isolated, controlled
+  process, as described under **Existing documents** in
+  [EncryptedData encrypted directly with RSA-1.5](#encrypteddata-encrypted-directly-with-rsa-15):
+  use an `XMLSecurityKey` subclass that overrides `decryptData()` as the
+  EncryptedKey key passed to `decryptKey()`, then re-encrypt the content
+  with AES-GCM and RSA-OAEP. Do not use that reader for incoming documents.
+- **RSA-OAEP keys you construct yourself.** In 3.1.x a key constructed as
+  `XMLSecurityKey::RSA_OAEP` used SHA-1 and MGF1-SHA1. Since 4.0 the
+  constructor selects SHA-256 and MGF1-SHA256, so a hand-built private key
+  no longer decrypts a 3.1.x EncryptedKey that omits the OAEP parameters.
+  Resolve the key from the document (`locateKeyInfo()`), which applies the
+  XML Encryption defaults, or select those defaults on your own key:
+
+  ```php
+  $privateKey = new XMLSecurityKey(XMLSecurityKey::RSA_OAEP, array('type' => 'private'));
+  $privateKey->setOAEPParameters(); // SHA-1 and MGF1-SHA1, empty label
+  $privateKey->loadKey('./path/to/your-private-key.pem', true);
+  ```
+
+  See [RSA-OAEP parameters and compatibility](#rsa-oaep-parameters-and-compatibility).
+
+### Keys and certificates
+
+- **`$objKey->key` holds the key bytes.** In 3.1.x `loadKey()` replaced the
+  public `key` property with an OpenSSL key object for RSA keys and
+  certificates. Since 4.0 it holds the loaded string (the PEM, DER or raw
+  key, or the PEM certificate). Code that passed it to `openssl_*`
+  functions must load an OpenSSL key itself (ext-openssl is optional):
+
+  ```php
+  $handle = openssl_pkey_get_private($objKey->key, $objKey->passphrase);
+  ```
+
+- **Private key passphrase.** 3.1.x read `$objKey->passphrase` once, in
+  `loadKey()`. Since 4.0 the key is parsed when it is used (signing or
+  decryption), with the passphrase set at that time. Set the passphrase
+  before use and keep it set for as long as the key object is used:
+
+  ```php
+  $objKey = new XMLSecurityKey(XMLSecurityKey::RSA_SHA256, array('type' => 'private'));
+  $objKey->passphrase = $passphrase;
+  $objKey->loadKey('./path/to/encrypted-privatekey.pem', true);
+  // Do not clear $objKey->passphrase here; sign() reads it.
+  $objDSig->sign($objKey);
+  ```
+
+- **Local certificate files in `add509Cert()`.** In 3.1.x
+  `add509Cert($path, true, true)` read a local path. A path without a URL
+  scheme now throws `Invalid certificate URL`, and `file://` requires an
+  explicit option. Read the file in the application and pass its contents,
+  or use the `file://` option:
+
+  ```php
+  $objDSig->add509Cert(file_get_contents('./path/to/mycert.pem'));
+  // or
+  $objDSig->add509Cert('file://' . realpath('./path/to/mycert.pem'), true, true,
+      array('allow_file_scheme' => true));
+  ```
+
+- **HMAC verification** returns `1` or `0` instead of a bool, and
+  `verify()` throws when verification cannot be completed; see
+  [Migrating verify() error handling](#migrating-verify-error-handling).
+
 ## Upgrading from 3.1 to 4.0
 
 These items landed in 4.0 and still apply. Items introduced in 5.0 are listed in [Upgrading from 4.0.x to 5.0](#upgrading-from-40x-to-50).
+
+For documents, keys and certificates stored by a 3.1.x application, see [Upgrading from 3.1.x to 5.0: stored documents and keys](#upgrading-from-31x-to-50-stored-documents-and-keys).
 
 ### Platform
 - **PHP 8.0+ required** (was 5.4+)
