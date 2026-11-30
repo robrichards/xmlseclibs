@@ -299,9 +299,10 @@ class XMLSecurityDSig
      * processing instruction after the document element was part of the
      * digest. When this is true and such a reference does not match, the
      * reference is checked once more in that earlier form. This only matters
-     * for a document element followed by a processing instruction; for
-     * every other reference the two forms are the same. Signing always uses
-     * the 5.0 form.
+     * for a document element with no processing instruction before it and
+     * at least one after it; for every other reference the two forms are
+     * the same. The option affects verification only: signing, including in
+     * legacy mode, always uses the 5.0 form.
      *
      * Defaults to false. enableLegacyMode() sets it to true.
      *

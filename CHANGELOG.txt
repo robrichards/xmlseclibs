@@ -230,13 +230,19 @@ Bug Fixes:
   of its digest, matching other XML Signature implementations. A Reference
   without a URI or with URI="" still digests the whole document, including
   processing instructions before and after the document element. The
-  digest changes only for a document element followed by a processing
-  instruction. Such signatures created by earlier versions do not verify
-  by default; enableLegacyMode() sets the new
+  digest changes only for a document element that has no processing
+  instruction before it and at least one after it; a processing
+  instruction before the document element already kept earlier versions
+  (including 3.1.5 and 4.0.2) to the element alone. Signatures created by
+  earlier versions over that pattern do not verify by default;
+  enableLegacyMode() sets the new
   XMLSecurityDSig::$acceptPre5RootElementDigests, which also accepts the
   earlier digest for that Reference on verifyDocument() and
-  validateReference(). Signing always uses the new digest, so a verifier
-  on an earlier version rejects a new signature over such a document.
+  validateReference(). The option affects verification only. Signing,
+  including in legacy mode, always uses the new digest, so a verifier on an
+  earlier version rejects a new signature over a document with that
+  pattern. In a mixed-version rollout where documents use that pattern,
+  upgrade verifiers before signers.
 
 BREAKING CHANGES:
 - An EncryptedKey requires a key transport algorithm (RSA-1.5, RSA-OAEP,
