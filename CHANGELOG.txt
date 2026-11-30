@@ -146,8 +146,9 @@ Bug Fixes:
   encrypted with RSA-OAEP in Content mode could not be decrypted.
   XMLSecEnc::decryptNode() now returns the empty string, or with $replace
   true leaves the element empty. OAEP decryption that fails still raises
-  that exception, and an EncryptedKey whose decrypted key is empty still
-  fails when the data is decrypted. This applies in legacy mode as well.
+  that exception. An EncryptedKey whose decrypted key is empty now
+  decrypts to '' with decryptKey(), and still fails with that exception
+  when the unwrapped key is loaded. This applies in legacy mode as well.
 - staticLocateKeyInfo() treats an EncryptedKey as key material only when its
   namespace is the XML Encryption namespace. fromEncryptedKeyElement() always
   requires a key-transport algorithm.

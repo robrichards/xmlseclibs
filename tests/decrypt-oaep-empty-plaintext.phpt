@@ -92,7 +92,14 @@ foreach (array(XMLSecurityKey::RSA_OAEP_MGF1P, XMLSecurityKey::RSA_OAEP) as $alg
         $dec->setNode($dec->locateEncryptedData($dom));
         echo "$name $mode no-replace empty: " . var_export($dec->decryptNode($priv, false), true) . "\n";
 
-        /* An EncryptedKey that holds an empty session key still fails at the data step. */
+        /*
+         * An EncryptedKey that holds an empty session key: decryptKey()
+         * returns exactly '', and loading that into the AES data key is
+         * rejected.
+         */
+        $dataKey = null;
+        $keyInfo = null;
+        $unwrapped = null;
         $dom = new DOMDocument();
         $dom->loadXML('<root><a>x</a></root>');
         $session = new XMLSecurityKey(XMLSecurityKey::AES256_GCM);
@@ -120,12 +127,24 @@ foreach (array(XMLSecurityKey::RSA_OAEP_MGF1P, XMLSecurityKey::RSA_OAEP) as $alg
             $dataKey = $dec->locateKey();
             $keyInfo = XMLSecEnc::staticLocateKeyInfo($dataKey, $ed);
             $keyInfo->loadKey(dirname(__FILE__) . '/privkey.pem', true);
-            $unwrapped = $keyInfo->encryptedCtx->decryptKey($keyInfo);
-            $dataKey->loadKey($unwrapped);
-            $dec->decryptNode($dataKey, true);
-            echo "$name $mode empty session key: unexpected success\n";
+            echo "$name $mode empty session key lookup: " . $dataKey->getAlgorithm() . ' via ' . $keyInfo->getAlgorithm() . "\n";
         } catch (Throwable $e) {
-            echo "$name $mode empty session key: unwrapped " . strlen($unwrapped) . " bytes, " . outcome($e) . "\n";
+            echo "$name $mode empty session key lookup: " . get_class($e) . ': ' . $e->getMessage() . "\n";
+            continue;
+        }
+        try {
+            $unwrapped = $keyInfo->encryptedCtx->decryptKey($keyInfo);
+            echo "$name $mode empty session key decryptKey: "
+                . ($unwrapped === '' ? "exactly ''" : 'unexpected ' . var_export($unwrapped, true)) . "\n";
+        } catch (Throwable $e) {
+            echo "$name $mode empty session key decryptKey: " . outcome($e) . "\n";
+            continue;
+        }
+        try {
+            $dataKey->loadKey($unwrapped);
+            echo "$name $mode empty session key loadKey: unexpected success\n";
+        } catch (Throwable $e) {
+            echo "$name $mode empty session key loadKey: " . outcome($e) . "\n";
         }
     }
 }
@@ -138,11 +157,15 @@ rsa-oaep-mgf1p raw short: uniform failure
 rsa-oaep-mgf1p default content empty: <root><empty/></root>
 rsa-oaep-mgf1p default content nonempty: <root><v>a<b/>c</v></root>
 rsa-oaep-mgf1p default no-replace empty: ''
-rsa-oaep-mgf1p default empty session key: unwrapped 0 bytes, uniform failure
+rsa-oaep-mgf1p default empty session key lookup: http://www.w3.org/2009/xmlenc11#aes256-gcm via http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p
+rsa-oaep-mgf1p default empty session key decryptKey: exactly ''
+rsa-oaep-mgf1p default empty session key loadKey: uniform failure
 rsa-oaep-mgf1p legacy content empty: <root><empty/></root>
 rsa-oaep-mgf1p legacy content nonempty: <root><v>a<b/>c</v></root>
 rsa-oaep-mgf1p legacy no-replace empty: ''
-rsa-oaep-mgf1p legacy empty session key: unwrapped 0 bytes, uniform failure
+rsa-oaep-mgf1p legacy empty session key lookup: http://www.w3.org/2009/xmlenc11#aes256-gcm via http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p
+rsa-oaep-mgf1p legacy empty session key decryptKey: exactly ''
+rsa-oaep-mgf1p legacy empty session key loadKey: uniform failure
 rsa-oaep raw empty: ''
 rsa-oaep raw nonempty: 'abc'
 rsa-oaep raw bad: uniform failure
@@ -150,8 +173,12 @@ rsa-oaep raw short: uniform failure
 rsa-oaep default content empty: <root><empty/></root>
 rsa-oaep default content nonempty: <root><v>a<b/>c</v></root>
 rsa-oaep default no-replace empty: ''
-rsa-oaep default empty session key: unwrapped 0 bytes, uniform failure
+rsa-oaep default empty session key lookup: http://www.w3.org/2009/xmlenc11#aes256-gcm via http://www.w3.org/2009/xmlenc11#rsa-oaep
+rsa-oaep default empty session key decryptKey: exactly ''
+rsa-oaep default empty session key loadKey: uniform failure
 rsa-oaep legacy content empty: <root><empty/></root>
 rsa-oaep legacy content nonempty: <root><v>a<b/>c</v></root>
 rsa-oaep legacy no-replace empty: ''
-rsa-oaep legacy empty session key: unwrapped 0 bytes, uniform failure
+rsa-oaep legacy empty session key lookup: http://www.w3.org/2009/xmlenc11#aes256-gcm via http://www.w3.org/2009/xmlenc11#rsa-oaep
+rsa-oaep legacy empty session key decryptKey: exactly ''
+rsa-oaep legacy empty session key loadKey: uniform failure
