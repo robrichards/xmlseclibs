@@ -290,6 +290,35 @@ class XMLSecurityDSig
     public $allowXPathTransforms = false;
 
     /**
+     * Also accept a reference to the document element (URI="#id") whose
+     * digest was computed the way versions before 5.0 computed it.
+     *
+     * Since 5.0 a reference to the document element digests only that
+     * element. Earlier versions digested the whole document instead when no
+     * processing instruction came before the document element, so a
+     * processing instruction after the document element was part of the
+     * digest. When this is true and such a reference does not match, the
+     * reference is checked once more in that earlier form. This only matters
+     * for a document element with no processing instruction before it and
+     * at least one after it; for every other reference the two forms are
+     * the same. The option affects verification only: signing, including in
+     * legacy mode, always uses the 5.0 form.
+     *
+     * Defaults to false. enableLegacyMode() sets it to true.
+     *
+     * @var bool
+     */
+    public $acceptPre5RootElementDigests = false;
+
+    /**
+     * Set only while a reference is checked in the pre-5.0 document element
+     * form (see $acceptPre5RootElementDigests).
+     *
+     * @var bool
+     */
+    private $canonicalizeRootElementAsDocument = false;
+
+    /**
      * Allowlist of acceptable SignatureMethod algorithm URIs, enforced by
      * verify() (and therefore verifyDocument()).
      *
@@ -422,6 +451,7 @@ class XMLSecurityDSig
     {
         $this->forbidDoctype = false;
         $this->allowXPathTransforms = true;
+        $this->acceptPre5RootElementDigests = true;
         $this->maxXPathTransforms = PHP_INT_MAX;
         $this->maxXPathNamespaces = PHP_INT_MAX;
         foreach (self::LEGACY_SIGNATURE_ALGORITHMS as $algorithm) {
@@ -611,7 +641,16 @@ class XMLSecurityDSig
                 throw new Exception('Invalid CanonicalizationMethod: '.$canonicalmethod);
         }
 
-        if (is_null($arXPath)
+        /*
+         * The document element is canonicalized as an element, so nodes after
+         * it (a processing instruction, or a comment WithComments) are not
+         * part of the result. Versions before 5.0 canonicalized the whole
+         * document instead when nothing before the document element would
+         * have been included; that form is used only to check a reference
+         * made by those versions (see $acceptPre5RootElementDigests).
+         */
+        if ($this->canonicalizeRootElementAsDocument
+            && is_null($arXPath)
             && ($node->ownerDocument !== null)
             && ($node->ownerDocument->documentElement !== null)
             && $node->isSameNode($node->ownerDocument->documentElement)) {
@@ -1061,7 +1100,8 @@ class XMLSecurityDSig
             $resolved['dataObject'],
             $resolved['includeCommentNodes']
         );
-        if (!$this->validateDigest($refNode, $data)) {
+        if (!$this->validateDigest($refNode, $data)
+            && !$this->validatePre5RootElementDigest($refNode, $resolved)) {
             return false;
         }
 
@@ -1076,6 +1116,48 @@ class XMLSecurityDSig
         }
 
         return true;
+    }
+
+    /**
+     * Check a reference to the document element once more in the form
+     * versions before 5.0 digested it (see $acceptPre5RootElementDigests).
+     * Returns false unless that option is on, the reference resolved to the
+     * document element by ID, and a processing instruction follows the
+     * document element; otherwise both forms give the same data.
+     *
+     * @param DOMElement $refNode
+     * @param array{dataObject: DOMNode, includeCommentNodes: bool, identifier: ?string} $resolved
+     * @return bool
+     * @throws Exception
+     */
+    private function validatePre5RootElementDigest($refNode, array $resolved)
+    {
+        $node = $resolved['dataObject'];
+        if (! $this->acceptPre5RootElementDigests
+            || $resolved['identifier'] === null
+            || ! $node instanceof DOMElement
+            || $node->ownerDocument === null
+            || $node->ownerDocument->documentElement === null
+            || ! $node->isSameNode($node->ownerDocument->documentElement)) {
+            return false;
+        }
+        $followed = false;
+        for ($sibling = $node->nextSibling; $sibling !== null; $sibling = $sibling->nextSibling) {
+            if ($sibling->nodeType === XML_PI_NODE) {
+                $followed = true;
+                break;
+            }
+        }
+        if (! $followed) {
+            return false;
+        }
+        $this->canonicalizeRootElementAsDocument = true;
+        try {
+            $data = $this->processTransforms($refNode, $node, $resolved['includeCommentNodes']);
+        } finally {
+            $this->canonicalizeRootElementAsDocument = false;
+        }
+        return $this->validateDigest($refNode, $data);
     }
 
     /**
