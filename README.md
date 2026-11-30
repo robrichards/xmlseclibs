@@ -187,13 +187,20 @@ certificates an application may already have stored. The full lists are in
   $objDSig->allowedDigestAlgorithms[] = XMLSecurityDSig::RIPEMD160;
   ```
 
-- **References without an enveloped-signature transform.** 3.1.x removed the
-  Signature element from the document before computing every reference
-  digest, so an enveloped signature verified even when its Reference did not
-  list the enveloped-signature transform. Since 4.0 the digest is computed
-  over the transforms the Reference lists, and such signatures fail with
-  `Reference validation failed` in every mode, including legacy mode.
-  Re-sign those documents with the transform:
+- **References that relied on 3.1.x removing the Signature.** 3.1.x removed
+  the Signature element from the document before computing every reference
+  digest, so a Reference whose content contained the Signature verified even
+  when none of its transforms excluded it. Since 4.0 the digest is computed
+  over the referenced content as its transforms describe. A Reference whose
+  content does not contain the Signature (for example one that points by ID
+  to a sibling element of the Signature) still verifies, and so does one
+  whose XPath transform excludes the Signature, on the low-level path where
+  XPath transforms are allowed (`enableLegacyMode()` or
+  `allowXPathTransforms`; `verifyDocument()` does not accept XPath
+  transforms in any mode). Only a signature whose referenced content
+  contains the Signature, with no enveloped-signature transform or other
+  transform that excludes it, fails with `Reference validation failed`, in
+  every mode. Re-sign only those documents, with the transform:
 
   ```php
   $objDSig->addReference(
@@ -209,9 +216,14 @@ certificates an application may already have stored. The full lists are in
 - **Document element referenced by ID with a trailing processing
   instruction:** see [Upgrading from 4.0.x to 5.0](#upgrading-from-40x-to-50).
   Legacy mode also accepts the digest 3.1.x computed.
-- **WithComments references over XML that contains comments:** earlier
-  versions signed these with a digest they could not verify themselves (see
-  the 5.0.0 CHANGELOG). Re-sign them with 5.0.
+- **WithComments references:** only a signature whose original digest
+  included comments inside the referenced content is affected. For the
+  same-document forms (an omitted URI, `URI=""` and `URI="#id"`),
+  verification omits those comments, so the digest does not match; 3.1.x
+  could not verify such signatures either (see the 5.0.0 CHANGELOG).
+  Re-sign those documents. A WithComments signature over content without
+  comments, or with comments only outside the referenced content, is not
+  affected.
 
 ### Encrypted documents
 
@@ -219,20 +231,41 @@ certificates an application may already have stored. The full lists are in
   not decrypt with the built-in `XMLSecurityKey` in any mode; see
   [EncryptedData encrypted directly with RSA-1.5](#encrypteddata-encrypted-directly-with-rsa-15).
   An RSA-1.5 EncryptedKey still decrypts with `$objenc->enableLegacyMode()`.
-- **RSA-1.5 EncryptedKey with a longer decrypted session key.** The
-  decrypted session key must be exactly the size of the data algorithm's key
-  (16, 24 or 32 bytes). 3.1.x used the first bytes of a longer key, so a
-  sender that loaded a longer key (for example 48 bytes for AES-256) produced
-  an EncryptedKey that 3.1.x decrypted. In 5.0 that document fails with
-  `Failure decrypting Data` in every mode, including legacy mode. Keys
-  created with `generateSessionKey()` have the exact size and are not
-  affected. There is no setting that accepts these documents. Ask the sender
-  to re-encrypt them. Otherwise convert them in an isolated, controlled
-  process, as described under **Existing documents** in
+- **RSA-1.5 EncryptedKey with a longer decrypted session key.** 3.1.x used
+  the leading bytes of a decrypted session key that was longer than the data
+  algorithm's key, so a sender that loaded a longer key (for example 48 bytes
+  for AES-256) produced documents that 3.1.x decrypted. Keys created with
+  `generateSessionKey()` have the exact size and are not affected. In 5.0:
+  - Without RSA-1.5 enabled, the document is declined by the algorithm
+    policy before the session key is decrypted, as every RSA-1.5
+    EncryptedKey is.
+  - With RSA-1.5 enabled (`enableLegacyMode()` or the explicit opt-in) and
+    the expected session key size known (`locateKeyInfo()` and
+    `staticLocateKeyInfo()` set it from the data key or the EncryptedData),
+    a decrypted session key of another length is replaced with random bytes
+    of the expected size, and data decryption continues with that key. The
+    built-in path cannot recover the original plaintext. Usually an
+    exception follows, but CBC data can occasionally decrypt to other bytes,
+    which `decryptNode($key, false)` then returns. An exception, or a
+    particular message, is therefore not a reliable way to identify
+    affected documents.
+  - With no expected size set (for example a key from
+    `fromEncryptedKeyElement()` without `setExpectedSessionKeySize()`), a
+    decrypted session key of 16, 24 or 32 bytes is returned and the data key
+    uses its leading bytes, as in 3.1.x. Any other length is replaced with
+    32 random bytes.
+
+  Ask the sender to re-encrypt affected documents. Otherwise convert them
+  in an isolated, controlled process, as described under **Existing
+  documents** in
   [EncryptedData encrypted directly with RSA-1.5](#encrypteddata-encrypted-directly-with-rsa-15):
-  use an `XMLSecurityKey` subclass that overrides `decryptData()` as the
-  EncryptedKey key passed to `decryptKey()`, then re-encrypt the content
-  with AES-GCM and RSA-OAEP. Do not use that reader for incoming documents.
+  an `XMLSecurityKey` subclass whose `decryptData()` override performs the
+  RSA-1.5 decryption with a provider you have chosen returns the decrypted
+  session key at its full length, so the conversion can check that length.
+  Load your private key into it, set `isEncrypted = true`, and pass it to
+  `decryptKey()` on the EncryptedKey's `encryptedCtx`; the data key then
+  uses the leading bytes it needs. Re-encrypt the content with AES-GCM and
+  RSA-OAEP, and do not use that reader for incoming documents.
 - **RSA-OAEP keys you construct yourself.** In 3.1.x a key constructed as
   `XMLSecurityKey::RSA_OAEP` used SHA-1 and MGF1-SHA1. Since 4.0 the
   constructor selects SHA-256 and MGF1-SHA256, so a hand-built private key
