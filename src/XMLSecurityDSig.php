@@ -726,8 +726,13 @@ class XMLSecurityDSig
      * $maxSignedInfoNamespaces before it is canonicalized.
      *
      * The ancestors are visited first, then SignedInfo and its descendants
-     * in document order without recursion. The check stops at the first
-     * node or declaration over either limit.
+     * in document order without recursion. Each element is read once: the
+     * node count, including that element's ordinary attributes, is checked
+     * first, then its namespace declarations are added. The check throws as
+     * soon as the running total of either count is over its limit, so it
+     * does not visit nodes after that point. The element that takes the
+     * total over the limit has the names of all of its attributes and
+     * declarations read; see countNamespaceDeclarations().
      *
      * @param DOMElement $signedInfo
      * @throws Exception when SignedInfo is over either limit
@@ -736,12 +741,13 @@ class XMLSecurityDSig
     {
         $nodeLimit = $this->maxSignedInfoNodes;
         $nsLimit = $this->maxSignedInfoNamespaces;
+        $nsError = 'Too many namespace declarations for SignedInfo with a max allowed of '.$nsLimit;
 
         $declarations = 0;
         for ($el = $signedInfo->parentNode; $el instanceof DOMElement; $el = $el->parentNode) {
-            $declarations += $this->countNamespaceDeclarations($el);
+            $declarations += $this->countNamespaceDeclarations($el, $nsLimit - $declarations);
             if ($declarations > $nsLimit) {
-                throw new Exception('Too many namespace declarations for SignedInfo with a max allowed of '.$nsLimit);
+                throw new Exception($nsError);
             }
         }
 
@@ -757,9 +763,9 @@ class XMLSecurityDSig
                 throw new Exception('Too many nodes in SignedInfo with a max allowed of '.$nodeLimit);
             }
             if ($node instanceof DOMElement) {
-                $declarations += $this->countNamespaceDeclarations($node);
+                $declarations += $this->countNamespaceDeclarations($node, $nsLimit - $declarations);
                 if ($declarations > $nsLimit) {
-                    throw new Exception('Too many namespace declarations for SignedInfo with a max allowed of '.$nsLimit);
+                    throw new Exception($nsError);
                 }
             }
             if ($node->firstChild !== null) {
@@ -777,36 +783,28 @@ class XMLSecurityDSig
     }
 
     /**
-     * Number of namespace declarations written on the start tag of $el.
+     * Number of namespace declarations written on the start tag of $el,
+     * counting at most $remaining + 1.
      *
-     * DOM does not list declarations as attributes, so the start tag of a
-     * shallow copy is serialized and its xmlns attribute names are counted
-     * after the quoted attribute values are removed. A shallow copy also
-     * declares any prefix (or default namespace) of the element and of its
-     * attributes that it inherited, so those are subtracted again.
+     * DOMElement::getAttributeNames() lists the element's own declarations
+     * (xmlns and xmlns:prefix) and its ordinary attributes, as names only.
+     * Inherited declarations and the predefined xml prefix are not listed,
+     * so the result is never negative. PHP builds the complete list of
+     * names before the count starts; counting stops once it passes
+     * $remaining.
      *
      * @param DOMElement $el
+     * @param int $remaining
      * @return int
      */
-    private function countNamespaceDeclarations(DOMElement $el)
+    private function countNamespaceDeclarations(DOMElement $el, $remaining)
     {
-        $tag = $el->ownerDocument->saveXML($el->cloneNode(false));
-        $tag = preg_replace('/"[^"]*"/', '', $tag);
-        $count = preg_match_all('/\sxmlns(?::|=)/', $tag);
-
-        $inherited = array();
-        if ($el->namespaceURI !== null) {
-            $inherited[(string) $el->prefix] = true;
-        }
-        foreach ($el->attributes as $attr) {
-            if ($attr->namespaceURI !== null && $attr->prefix !== 'xml') {
-                $inherited[(string) $attr->prefix] = true;
-            }
-        }
-        foreach (array_keys($inherited) as $prefix) {
-            $prefix = (string) $prefix;
-            if (! $el->hasAttribute($prefix === '' ? 'xmlns' : 'xmlns:'.$prefix)) {
-                $count--;
+        $count = 0;
+        foreach ($el->getAttributeNames() as $name) {
+            if ($name === 'xmlns' || strncmp($name, 'xmlns:', 6) === 0) {
+                if (++$count > $remaining) {
+                    break;
+                }
             }
         }
         return $count;

@@ -511,7 +511,9 @@ Compatibility:
   verifier to accept a larger SignedInfo; PHP_INT_MAX removes a limit.
   enableLegacyMode() does not change either limit, so a signature over a
   limit, including one verified in legacy mode, needs an explicit
-  increase.
+  increase. The check reads each ancestor and each node of SignedInfo
+  once and stops at the element that takes either count over its limit;
+  that element's attribute and declaration names are read in full.
 - verifyDocument() no longer canonicalizes SignedInfo before verify()
   checks the SignatureMethod and SignatureValue. Documents with multiple
   errors may now report a different error first.
