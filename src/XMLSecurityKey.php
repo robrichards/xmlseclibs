@@ -686,20 +686,20 @@ class XMLSecurityKey
         }
 
         /*
-         * A symmetric (AES / 3DES) key is raw secret bytes. Refuse certificates
-         * and PEM-armored keys, and check values longer than the key size for
-         * other asymmetric encodings (DER, bare base64, ...). Values of exactly
-         * the key size (generated or unwrapped session keys) are not parsed,
-         * so ordinary raw keys are unaffected.
+         * A symmetric (AES / 3DES) key is raw secret bytes. Refuse certificates,
+         * and check values longer than the key size for PEM-armored keys and
+         * other asymmetric encodings (DER, bare base64, ...). Values of at most
+         * the key size (generated or unwrapped session keys) are not parsed:
+         * they are too short to hold a key, so raw keys are unaffected, also
+         * one whose bytes happen to contain the text "-----BEGIN".
          */
         if (($this->cryptParams['type'] ?? null) === 'symmetric') {
             if ($isCert) {
                 throw new Exception('An X.509 certificate cannot be used as a symmetric key');
             }
             if (is_string($loadedKey)
-                && (strpos($loadedKey, '-----BEGIN') !== false
-                    || (strlen($loadedKey) > ($this->cryptParams['keysize'] ?? PHP_INT_MAX)
-                        && self::isAsymmetricKeyMaterial($loadedKey)))) {
+                && strlen($loadedKey) > ($this->cryptParams['keysize'] ?? PHP_INT_MAX)
+                && self::isAsymmetricKeyMaterial($loadedKey)) {
                 throw new Exception('Asymmetric key material cannot be used as a symmetric key');
             }
         }
