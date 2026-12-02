@@ -2772,7 +2772,9 @@ class XMLSecurityDSig
                     if ($subjectName) {
                         $subjectNameValue = self::getX509NameString($x509, false);
                         if ($subjectNameValue !== null) {
-                            $x509SubjectNode = $baseDoc->createElementNS(self::XMLDSIGNS, $dsig_pfx.'X509SubjectName', $subjectNameValue);
+                            /* A text node, so that & and < in a name are escaped. */
+                            $x509SubjectNode = $baseDoc->createElementNS(self::XMLDSIGNS, $dsig_pfx.'X509SubjectName');
+                            $x509SubjectNode->appendChild($baseDoc->createTextNode($subjectNameValue));
                             $x509DataNode->appendChild($x509SubjectNode);
                         }
                     }
@@ -2783,7 +2785,8 @@ class XMLSecurityDSig
                             $x509IssuerNode = $baseDoc->createElementNS(self::XMLDSIGNS, $dsig_pfx.'X509IssuerSerial');
                             $x509DataNode->appendChild($x509IssuerNode);
 
-                            $x509Node = $baseDoc->createElementNS(self::XMLDSIGNS, $dsig_pfx.'X509IssuerName', $issuerName);
+                            $x509Node = $baseDoc->createElementNS(self::XMLDSIGNS, $dsig_pfx.'X509IssuerName');
+                            $x509Node->appendChild($baseDoc->createTextNode($issuerName));
                             $x509IssuerNode->appendChild($x509Node);
                             $x509Node = $baseDoc->createElementNS(self::XMLDSIGNS, $dsig_pfx.'X509SerialNumber', $serialNumber);
                             $x509IssuerNode->appendChild($x509Node);
@@ -2798,7 +2801,25 @@ class XMLSecurityDSig
     }
 
     /**
+     * Attribute names that differ between phpseclib and openssl_x509_parse().
+     * Earlier versions printed the OpenSSL names.
+     */
+    private const X509_NAME_ALIASES = array(
+        'givenName' => 'GN',
+        'streetAddress' => 'street',
+        'jurisdictionLocalityName' => 'jurisdictionL',
+        'jurisdictionOfIncorporationStateOrProvinceName' => 'jurisdictionST',
+        'jurisdictionOfIncorporationCountryName' => 'jurisdictionC',
+        '0.9.2342.19200300.100.1.1' => 'UID',
+        '0.9.2342.19200300.100.1.25' => 'DC',
+    );
+
+    /**
      * Format an X.509 DN in openssl_x509_parse-compatible reverse RDN order.
+     *
+     * Every attribute is included, also the second and later attributes of a
+     * multi-valued RDN (for example CN=Alice+OU=Eng), which getDN() with
+     * DN_OPENSSL leaves out.
      *
      * @param X509 $x509
      * @param bool $issuer
@@ -2806,8 +2827,33 @@ class XMLSecurityDSig
      */
     private static function getX509NameString(X509 $x509, $issuer)
     {
-        $dnArray = $issuer ? $x509->getIssuerDN(X509::DN_OPENSSL) : $x509->getDN(X509::DN_OPENSSL);
-        if (! is_array($dnArray) || empty($dnArray)) {
+        $dn = $issuer ? $x509->getIssuerDN(X509::DN_ARRAY) : $x509->getDN(X509::DN_ARRAY);
+        if (! is_array($dn) || empty($dn['rdnSequence']) || ! is_array($dn['rdnSequence'])) {
+            return null;
+        }
+
+        $dnArray = array();
+        foreach ($dn['rdnSequence'] as $rdn) {
+            foreach ($rdn as $attribute) {
+                $single = $x509->getDN(X509::DN_OPENSSL, array('rdnSequence' => array(array($attribute))));
+                if (! is_array($single)) {
+                    continue;
+                }
+                foreach ($single as $name => $value) {
+                    if ($value === '' && isset($attribute['value']) && is_array($attribute['value'])) {
+                        $raw = reset($attribute['value']);
+                        if (is_string($raw)) {
+                            $value = $raw;
+                        }
+                    }
+                    $name = self::X509_NAME_ALIASES[$name] ?? $name;
+                    $dnArray[$name] = isset($dnArray[$name])
+                        ? array_merge((array) $dnArray[$name], array($value))
+                        : $value;
+                }
+            }
+        }
+        if (empty($dnArray)) {
             return null;
         }
 
