@@ -2772,7 +2772,9 @@ class XMLSecurityDSig
                     if ($subjectName) {
                         $subjectNameValue = self::getX509NameString($x509, false);
                         if ($subjectNameValue !== null) {
-                            $x509SubjectNode = $baseDoc->createElementNS(self::XMLDSIGNS, $dsig_pfx.'X509SubjectName', $subjectNameValue);
+                            /* A text node, so that & and < in a name are escaped. */
+                            $x509SubjectNode = $baseDoc->createElementNS(self::XMLDSIGNS, $dsig_pfx.'X509SubjectName');
+                            $x509SubjectNode->appendChild($baseDoc->createTextNode($subjectNameValue));
                             $x509DataNode->appendChild($x509SubjectNode);
                         }
                     }
@@ -2783,7 +2785,8 @@ class XMLSecurityDSig
                             $x509IssuerNode = $baseDoc->createElementNS(self::XMLDSIGNS, $dsig_pfx.'X509IssuerSerial');
                             $x509DataNode->appendChild($x509IssuerNode);
 
-                            $x509Node = $baseDoc->createElementNS(self::XMLDSIGNS, $dsig_pfx.'X509IssuerName', $issuerName);
+                            $x509Node = $baseDoc->createElementNS(self::XMLDSIGNS, $dsig_pfx.'X509IssuerName');
+                            $x509Node->appendChild($baseDoc->createTextNode($issuerName));
                             $x509IssuerNode->appendChild($x509Node);
                             $x509Node = $baseDoc->createElementNS(self::XMLDSIGNS, $dsig_pfx.'X509SerialNumber', $serialNumber);
                             $x509IssuerNode->appendChild($x509Node);
