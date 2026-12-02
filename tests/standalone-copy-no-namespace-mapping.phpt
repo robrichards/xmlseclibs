@@ -38,9 +38,11 @@ copy(dirname(__FILE__) . '/../xmlseclibs.php', "$work/app/lib/xmlseclibs.php");
 
 $child = <<<'PHP'
 <?php
+/* Paths come in as arguments, so no path is ever written into PHP source. */
+list(, $phpseclib, $constantTime, $work, $tests) = $argv;
 $maps = array(
-    'phpseclib3\\' => '__PHPSECLIB__/',
-    'ParagonIE\\ConstantTime\\' => '__CONSTANTTIME__/',
+    'phpseclib3\\' => $phpseclib . '/',
+    'ParagonIE\\ConstantTime\\' => $constantTime . '/',
 );
 spl_autoload_register(function ($class) use ($maps) {
     foreach ($maps as $prefix => $dir) {
@@ -53,12 +55,12 @@ spl_autoload_register(function ($class) use ($maps) {
         }
     }
 });
-require '__PHPSECLIB__/bootstrap.php';
+require $phpseclib . '/bootstrap.php';
 if (class_exists('RobRichards\\XMLSecLibs\\Internal\\KeyTransportAlgorithms')) {
     echo "setup error: already resolvable\n";
     exit(2);
 }
-require '__WORK__/app/lib/xmlseclibs.php';
+require $work . '/app/lib/xmlseclibs.php';
 
 use RobRichards\XMLSecLibs\XMLSecEnc;
 use RobRichards\XMLSecLibs\XMLSecurityDSig;
@@ -70,7 +72,7 @@ $doc->loadXML('<root><a>x</a></root>');
 $session = new XMLSecurityKey(XMLSecurityKey::AES256_GCM);
 $session->generateSessionKey();
 $public = new XMLSecurityKey(XMLSecurityKey::RSA_OAEP, array('type' => 'public'));
-$public->loadKey('__TESTS__/mycert.pem', true, true);
+$public->loadKey($tests . '/mycert.pem', true, true);
 $enc = new XMLSecEnc();
 $enc->setNode($doc->documentElement);
 $enc->encryptKey($public, $session);
@@ -85,22 +87,21 @@ $dsig = new XMLSecurityDSig();
 $dsig->setCanonicalMethod(XMLSecurityDSig::EXC_C14N);
 $dsig->addReference($signed, XMLSecurityDSig::SHA256, array('http://www.w3.org/2000/09/xmldsig#enveloped-signature', XMLSecurityDSig::EXC_C14N), array('force_uri' => true));
 $private = new XMLSecurityKey(XMLSecurityKey::RSA_SHA256, array('type' => 'private'));
-$private->loadKey('__TESTS__/privkey.pem', true);
+$private->loadKey($tests . '/privkey.pem', true);
 $dsig->sign($private, $signed->documentElement);
 $verify = new XMLSecurityKey(XMLSecurityKey::RSA_SHA256, array('type' => 'public'));
-$verify->loadKey('__TESTS__/mycert.pem', true, true);
+$verify->loadKey($tests . '/mycert.pem', true, true);
 $check = new XMLSecurityDSig();
 echo 'verified nodes: ' . count($check->verifyDocument($verify, $signed)) . "\n";
 PHP;
 
 $script = "$work/child.php";
-file_put_contents($script, strtr($child, array(
-    '__PHPSECLIB__' => $phpseclib,
-    '__CONSTANTTIME__' => $constantTime,
-    '__WORK__' => $work,
-    '__TESTS__' => dirname(__FILE__),
-)));
-echo trim((string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($script) . ' 2>&1')), "\n";
+file_put_contents($script, $child);
+$command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($script);
+foreach (array($phpseclib, $constantTime, $work, dirname(__FILE__)) as $argument) {
+    $command .= ' ' . escapeshellarg($argument);
+}
+echo trim((string) shell_exec($command . ' 2>&1')), "\n";
 removeTree($work);
 ?>
 --EXPECT--
