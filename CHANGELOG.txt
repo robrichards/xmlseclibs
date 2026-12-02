@@ -420,6 +420,17 @@ BREAKING CHANGES:
 - Remove XMLSecurityKey::getAlgorith(). Use XMLSecurityKey::getAlgorithm().
 - Remove the empty XMLSecurityDSig::appendCert() stub, deprecated in 4.0.0.
   Use XMLSecurityDSig::add509Cert().
+- Verification rejects a Reference that lists more than one canonicalization
+  transform (c14n, c14n with comments, exclusive c14n, exclusive c14n with
+  comments). The library applies only the last of them to the referenced
+  node, while XML Signature applies the transforms in order, so a digest
+  computed by a conforming signer for such a sequence did not match, and a
+  Reference built by the library from such a sequence could not be verified
+  by other implementations. An enveloped-signature transform followed by one
+  canonicalization transform is unaffected. enableLegacyMode() and the new
+  XMLSecurityDSig::$allowMultipleCanonicalization option keep the earlier
+  behavior (the last canonicalization transform is applied). Signing is not
+  restricted.
 - The built-in XMLSecurityKey no longer decrypts an EncryptedData encrypted
   directly with an RSA-1.5 key (no EncryptedKey), even with
   allowRSA15KeyTransport and RSA-1.5 in allowedKeyAlgorithms, or with

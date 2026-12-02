@@ -311,6 +311,29 @@ class XMLSecurityDSig
     public $acceptPre5RootElementDigests = false;
 
     /**
+     * Accept a Reference that lists more than one canonicalization transform
+     * (c14n, c14n with comments, exclusive c14n, exclusive c14n with comments).
+     *
+     * XML Signature applies the transforms of a Reference in order, each one
+     * to the output of the previous one. This library applies only the last
+     * canonicalization transform to the referenced node, so a digest that a
+     * conforming signer computed over a sequence such as exclusive c14n
+     * followed by c14n would not match, and a Reference built by this library
+     * from such a sequence could not be verified by other implementations.
+     * Since 5.0 verification rejects a Reference with more than one
+     * canonicalization transform. Enveloped-signature and XPath transforms
+     * are not counted.
+     *
+     * When this is true the previous behavior is kept: only the last
+     * canonicalization transform is applied. The option affects verification
+     * only: signing is not restricted. Defaults to false. enableLegacyMode()
+     * sets it to true.
+     *
+     * @var bool
+     */
+    public $allowMultipleCanonicalization = false;
+
+    /**
      * Set only while a reference is checked in the pre-5.0 document element
      * form (see $acceptPre5RootElementDigests).
      *
@@ -453,6 +476,7 @@ class XMLSecurityDSig
         $this->forbidDoctype = false;
         $this->allowXPathTransforms = true;
         $this->acceptPre5RootElementDigests = true;
+        $this->allowMultipleCanonicalization = true;
         $this->maxXPathTransforms = PHP_INT_MAX;
         $this->maxXPathNamespaces = PHP_INT_MAX;
         foreach (self::LEGACY_SIGNATURE_ALGORITHMS as $algorithm) {
@@ -809,6 +833,36 @@ class XMLSecurityDSig
     }
 
     /**
+     * Reject a Reference that lists more than one canonicalization transform
+     * (see $allowMultipleCanonicalization).
+     *
+     * @param DOMNodeList $nodelist The Transform elements of one Reference
+     * @throws Exception
+     */
+    private function assertSingleCanonicalization($nodelist)
+    {
+        $canonicalization = array(
+            self::C14N,
+            self::C14N_COMMENTS,
+            self::EXC_C14N,
+            self::EXC_C14N_COMMENTS,
+        );
+        $count = 0;
+        foreach ($nodelist as $transform) {
+            if ($transform instanceof DOMElement
+                && in_array($transform->getAttribute('Algorithm'), $canonicalization, true)) {
+                $count++;
+            }
+        }
+        if ($count > 1) {
+            throw new Exception(
+                'A Reference with more than one canonicalization Transform is not supported; set '
+                . 'XMLSecurityDSig::$allowMultipleCanonicalization = true to apply only the last one'
+            );
+        }
+    }
+
+    /**
      * @param DOMElement $refNode
      * @param DOMNode $objData
      * @param bool $includeCommentNodes
@@ -828,6 +882,9 @@ class XMLSecurityDSig
         $prefixList = null;
         $xpathTransformCount = 0;
         $enveloped = false;
+        if ($nodelist !== false && ! $signing && ! $this->allowMultipleCanonicalization) {
+            $this->assertSingleCanonicalization($nodelist);
+        }
         if ($nodelist !== false) {
             foreach ($nodelist AS $transform) {
                 if (! $transform instanceof DOMElement) {
