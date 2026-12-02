@@ -72,6 +72,12 @@ class XMLSecurityDSig
      */
     const MAX_XPATH_TRANSFORMS = 5;
 
+    /** Default value of $maxSignedInfoNodes. */
+    const MAX_SIGNEDINFO_NODES = 10000;
+
+    /** Default value of $maxSignedInfoNamespaces. */
+    const MAX_SIGNEDINFO_NAMESPACES = 1000;
+
     /**
      * Maximum size, in bytes, of a certificate response body downloaded over
      * http/https by add509Cert() and staticAdd509Cert(). A body of exactly
@@ -269,6 +275,37 @@ class XMLSecurityDSig
      * @var int
      */
     public $maxXPathNamespaces = self::MAX_XPATH_NAMESPACES;
+
+    /**
+     * Maximum number of nodes in SignedInfo, checked before SignedInfo is
+     * canonicalized when signing and when verifying.
+     *
+     * Counts SignedInfo itself, every descendant node (elements, text
+     * including whitespace-only text, comments, CDATA sections and
+     * processing instructions) and every ordinary attribute in that
+     * subtree. Namespace declarations are not counted here; see
+     * $maxSignedInfoNamespaces. A SignedInfo with exactly this many nodes is
+     * accepted. Defaults to MAX_SIGNEDINFO_NODES. PHP_INT_MAX removes the
+     * limit. enableLegacyMode() does not change it.
+     *
+     * @var int
+     */
+    public int $maxSignedInfoNodes = self::MAX_SIGNEDINFO_NODES;
+
+    /**
+     * Maximum number of namespace declarations on the start tags of
+     * SignedInfo's ancestors, SignedInfo itself and every element below it,
+     * checked before SignedInfo is canonicalized when signing and when
+     * verifying.
+     *
+     * Every xmlns or xmlns:prefix declaration counts once, including a
+     * redeclaration of a prefix that is already in scope. Exactly this many
+     * declarations are accepted. Defaults to MAX_SIGNEDINFO_NAMESPACES.
+     * PHP_INT_MAX removes the limit. enableLegacyMode() does not change it.
+     *
+     * @var int
+     */
+    public int $maxSignedInfoNamespaces = self::MAX_SIGNEDINFO_NAMESPACES;
 
     /**
      * Allow XPath (REC-xpath-19991116) transforms on the low-level verify path
@@ -685,6 +722,97 @@ class XMLSecurityDSig
     }
 
     /**
+     * Check SignedInfo against $maxSignedInfoNodes and
+     * $maxSignedInfoNamespaces before it is canonicalized.
+     *
+     * The ancestors are visited first, then SignedInfo and its descendants
+     * in document order without recursion. The check stops at the first
+     * node or declaration over either limit.
+     *
+     * @param DOMElement $signedInfo
+     * @throws Exception when SignedInfo is over either limit
+     */
+    private function assertSignedInfoWithinLimits(DOMElement $signedInfo)
+    {
+        $nodeLimit = $this->maxSignedInfoNodes;
+        $nsLimit = $this->maxSignedInfoNamespaces;
+
+        $declarations = 0;
+        for ($el = $signedInfo->parentNode; $el instanceof DOMElement; $el = $el->parentNode) {
+            $declarations += $this->countNamespaceDeclarations($el);
+            if ($declarations > $nsLimit) {
+                throw new Exception('Too many namespace declarations for SignedInfo with a max allowed of '.$nsLimit);
+            }
+        }
+
+        $nodes = 0;
+        $node = $signedInfo;
+        while (true) {
+            $nodes++;
+            if ($node instanceof DOMElement) {
+                /* DOMElement::$attributes lists ordinary attributes only, not xmlns declarations. */
+                $nodes += $node->attributes->length;
+            }
+            if ($nodes > $nodeLimit) {
+                throw new Exception('Too many nodes in SignedInfo with a max allowed of '.$nodeLimit);
+            }
+            if ($node instanceof DOMElement) {
+                $declarations += $this->countNamespaceDeclarations($node);
+                if ($declarations > $nsLimit) {
+                    throw new Exception('Too many namespace declarations for SignedInfo with a max allowed of '.$nsLimit);
+                }
+            }
+            if ($node->firstChild !== null) {
+                $node = $node->firstChild;
+                continue;
+            }
+            while ($node !== $signedInfo && $node->nextSibling === null) {
+                $node = $node->parentNode;
+            }
+            if ($node === $signedInfo) {
+                return;
+            }
+            $node = $node->nextSibling;
+        }
+    }
+
+    /**
+     * Number of namespace declarations written on the start tag of $el.
+     *
+     * DOM does not list declarations as attributes, so the start tag of a
+     * shallow copy is serialized and its xmlns attribute names are counted
+     * after the quoted attribute values are removed. A shallow copy also
+     * declares any prefix (or default namespace) of the element and of its
+     * attributes that it inherited, so those are subtracted again.
+     *
+     * @param DOMElement $el
+     * @return int
+     */
+    private function countNamespaceDeclarations(DOMElement $el)
+    {
+        $tag = $el->ownerDocument->saveXML($el->cloneNode(false));
+        $tag = preg_replace('/"[^"]*"/', '', $tag);
+        $count = preg_match_all('/\sxmlns(?::|=)/', $tag);
+
+        $inherited = array();
+        if ($el->namespaceURI !== null) {
+            $inherited[(string) $el->prefix] = true;
+        }
+        foreach ($el->attributes as $attr) {
+            if ($attr->namespaceURI !== null && $attr->prefix !== 'xml') {
+                $inherited[(string) $attr->prefix] = true;
+            }
+        }
+        foreach (array_keys($inherited) as $prefix) {
+            $prefix = (string) $prefix;
+            if (! $el->hasAttribute($prefix === '' ? 'xmlns' : 'xmlns:'.$prefix)) {
+                $count--;
+            }
+        }
+        return $count;
+    }
+
+    /**
      * @return null|string
      */
     public function canonicalizeSignedInfo()
@@ -728,6 +856,7 @@ class XMLSecurityDSig
                 if ($nodeset->length > 1) {
                     throw new Exception("Invalid structure - Too many SignatureMethod elements found");
                 }
+                $this->assertSignedInfoWithinLimits($signInfoNode);
                 $this->signedInfo = $this->canonicalizeData($signInfoNode, $canonicalmethod, null, $prefixList);
                 return $this->signedInfo;
             }
@@ -1944,9 +2073,6 @@ class XMLSecurityDSig
             if (! $this->locateSignature($objDoc, $pos)) {
                 throw new Exception('Cannot locate Signature Node');
             }
-            if ($this->canonicalizeSignedInfo() === null) {
-                throw new Exception('Cannot canonicalize SignedInfo');
-            }
             if ($this->verify($objKey) !== 1) {
                 throw new Exception('Signature validation failed');
             }
@@ -2056,6 +2182,7 @@ class XMLSecurityDSig
             list($sInfo, $sMethod) = $this->locateSignInfoForSign();
             $priorAlgorithm = $sMethod->hasAttribute('Algorithm') ? $sMethod->getAttribute('Algorithm') : null;
             $sMethod->setAttribute('Algorithm', $objKey->type);
+            $this->assertSignedInfoWithinLimits($sInfo);
             $data = $this->canonicalizeData($sInfo, $this->canonicalMethod);
             $sigValue = base64_encode($this->signData($objKey, $data));
             $sigValueNode = $this->createNewSignNode('SignatureValue', $sigValue);
