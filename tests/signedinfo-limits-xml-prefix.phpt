@@ -6,7 +6,9 @@ three xml:note elements (children of CanonicalizationMethod) and an xml:lang
 attribute, next to the declarations on its ancestors and one below it. The
 namespace declaration count is the same as without them, so a limit equal
 to the number of declarations passes and one less fails, on sign() and on
-verifyDocument(), in default and legacy mode.
+verifyDocument(), in default and legacy mode. canonicalizeSignedInfo()
+checks the limits as soon as the single SignedInfo element is found, before
+it reads CanonicalizationMethod.
 --FILE--
 <?php
 require(dirname(__FILE__) . '/../xmlseclibs.php');
@@ -94,6 +96,25 @@ foreach (array(false, true) as $legacy) {
     }
 }
 
+/* canonicalizeSignedInfo() checks the limits before it reads CanonicalizationMethod. */
+$xml = '<Root xmlns:a="urn:example:a" xmlns:b="urn:example:b"><ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:SignedInfo>'
+    .'<ds:CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>'
+    .'<ds:CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>'
+    .'<ds:SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"/>'
+    .'</ds:SignedInfo><ds:SignatureValue>AAAA</ds:SignatureValue></ds:Signature></Root>';
+foreach (array(3, 2) as $limit) {
+    $doc = new DOMDocument();
+    $doc->loadXML($xml);
+    $v = new XMLSecurityDSig();
+    $v->maxSignedInfoNamespaces = $limit;
+    $v->locateSignature($doc);
+    try {
+        $v->canonicalizeSignedInfo();
+        echo 'two CanonicalizationMethod, limit ', $limit, ": canonicalized\n";
+    } catch (Exception $e) {
+        echo 'two CanonicalizationMethod, limit ', $limit, ': ', $e->getMessage(), "\n";
+    }
+}
 ?>
 --EXPECT--
 default xml:note elements in signed SignedInfo: 3
@@ -110,3 +131,5 @@ legacy verify, with xml prefix, limit 3: verified
 legacy sign, without xml prefix, limit 2: Too many namespace declarations for SignedInfo with a max allowed of 2 (document unchanged)
 legacy sign, with xml prefix, limit 2: Too many namespace declarations for SignedInfo with a max allowed of 2 (document unchanged)
 legacy verify, with xml prefix, limit 2: Too many namespace declarations for SignedInfo with a max allowed of 2
+two CanonicalizationMethod, limit 3: Invalid structure - Too many CanonicalizationMethod elements found
+two CanonicalizationMethod, limit 2: Too many namespace declarations for SignedInfo with a max allowed of 2

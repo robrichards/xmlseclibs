@@ -514,6 +514,9 @@ Compatibility:
   increase. The check reads each ancestor and each node of SignedInfo
   once and stops at the element that takes either count over its limit;
   that element's attribute and declaration names are read in full.
+  canonicalizeSignedInfo() runs the check as soon as it has found the
+  single SignedInfo element, and passes each InclusiveNamespaces prefix to
+  canonicalizeData() once (the canonical bytes are unchanged).
 - verifyDocument() no longer canonicalizes SignedInfo before verify()
   checks the SignatureMethod and SignatureValue. Documents with multiple
   errors may now report a different error first.

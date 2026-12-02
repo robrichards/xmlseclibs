@@ -826,6 +826,7 @@ class XMLSecurityDSig
                 throw new Exception("Invalid structure - Too many SignedInfo elements found");
             }
             if ($signInfoNode = $nodeset->item(0)) {
+                $this->assertSignedInfoWithinLimits($signInfoNode);
                 $query = "./secdsig:CanonicalizationMethod";
                 $nodeset = $xpath->query($query, $signInfoNode, false);
                 if ($nodeset->length > 1) {
@@ -835,18 +836,22 @@ class XMLSecurityDSig
                 $canonNode = $nodeset->item(0);
                 if ($canonNode instanceof DOMElement) {
                     $canonicalmethod = $canonNode->getAttribute('Algorithm');
+                    $prefixes = array();
                     foreach ($canonNode->childNodes as $node)
                     {
                         if ($node instanceof DOMElement
                             && $node->localName == 'InclusiveNamespaces'
                             && $node->namespaceURI === self::EXC_C14N) {
                             if ($pfx = $node->getAttribute('PrefixList')) {
-                                $arpfx = array_filter(explode(' ', $pfx));
-                                if (count($arpfx) > 0) {
-                                    $prefixList = array_merge($prefixList ? $prefixList : array(), $arpfx);
+                                foreach (array_filter(explode(' ', $pfx)) as $prefix) {
+                                    /* A prefix listed more than once is passed to C14N once. */
+                                    $prefixes[$prefix] = true;
                                 }
                             }
                         }
+                    }
+                    if (count($prefixes) > 0) {
+                        $prefixList = array_map('strval', array_keys($prefixes));
                     }
                 }
                 $query = "./secdsig:SignatureMethod";
@@ -854,7 +859,6 @@ class XMLSecurityDSig
                 if ($nodeset->length > 1) {
                     throw new Exception("Invalid structure - Too many SignatureMethod elements found");
                 }
-                $this->assertSignedInfoWithinLimits($signInfoNode);
                 $this->signedInfo = $this->canonicalizeData($signInfoNode, $canonicalmethod, null, $prefixList);
                 return $this->signedInfo;
             }
