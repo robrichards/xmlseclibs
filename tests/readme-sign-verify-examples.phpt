@@ -25,12 +25,13 @@ $verify = readmeBlock($readme, '## Verifying a signature (recommended)');
 
 $dir = sys_get_temp_dir() . '/xmlseclibs-readme-' . bin2hex(random_bytes(6));
 mkdir($dir);
+/* Each README path literal is replaced as a whole by a PHP string literal, so a quote in a directory name cannot break the code. */
 $paths = array(
-    './path/to/file/tobesigned.xml' => "$dir/tobesigned.xml",
-    './path/to/privatekey.pem' => dirname(__FILE__) . '/privkey.pem',
-    './path/to/file/mycert.pem' => dirname(__FILE__) . '/mycert.pem',
-    './path/to/trusted-cert.pem' => dirname(__FILE__) . '/mycert.pem',
-    './path/to/signed.xml' => "$dir/signed.xml",
+    "'./path/to/file/tobesigned.xml'" => var_export("$dir/tobesigned.xml", true),
+    "'./path/to/privatekey.pem'" => var_export(dirname(__FILE__) . '/privkey.pem', true),
+    "'./path/to/file/mycert.pem'" => var_export(dirname(__FILE__) . '/mycert.pem', true),
+    "'./path/to/trusted-cert.pem'" => var_export(dirname(__FILE__) . '/mycert.pem', true),
+    "'./path/to/signed.xml'" => var_export("$dir/signed.xml", true),
 );
 foreach (array_keys($paths) as $path) {
     if (strpos($sign . $verify, $path) === false) {
