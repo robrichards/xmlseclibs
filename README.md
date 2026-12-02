@@ -338,7 +338,7 @@ For documents, keys and certificates stored by a 3.1.x application, see [Upgradi
 ### Signature verification
 - **DOCTYPE rejected by default** during verification (`locateSignature` / `verifyDocument`). Opt out: `$dsig->forbidDoctype = false` or `enableLegacyMode()`
 - **XPath Filtering Transforms rejected by default** on verify. Opt in: `$dsig->allowXPathTransforms = true` or `enableLegacyMode()`. Signing unchanged
-- **XPath caps** when enabled: max 5 transforms / 20 namespaces per transform (`$maxXPathTransforms` / `$maxXPathNamespaces`; raised by `enableLegacyMode()`)
+- **XPath caps** when enabled: max 5 transforms / 20 namespaces per transform (`$maxXPathTransforms` / `$maxXPathNamespaces`; raised by `enableLegacyMode()`). Since 5.0 at most one XPath transform per reference is supported; see [Upgrading from 4.0.x to 5.0](#upgrading-from-40x-to-50)
 - **`verify()` always requires SignatureMethod === key algorithm**; mismatch throws (not restored by legacy mode)
 - **HMAC keys cannot be loaded from certificates or asymmetric keys**
 - **References fail closed**: unresolved, external, or duplicate-Id URIs throw; same-document only
@@ -362,6 +362,17 @@ For documents, keys and certificates stored by a 3.1.x application, see [Upgradi
 - `processTransforms(..., $signing = false)`
 - `staticLocateKeyInfo(..., $depth = 0, $allowRSA15 = false)`
 - `fromEncryptedKeyElement(..., $depth = 0, $allowRSA15 = false)`
+
+### Other API changes since 3.1.x
+These came with 4.0 and still apply in 5.0. Legacy mode does not change them.
+
+- **Return types on `XMLSecurityKey` methods.** Overrides in a subclass must declare the same or a compatible return type; otherwise PHP stops with a fatal error ("must be compatible"). The affected methods are `loadKey(): void`, `serializeKey(): void`, `generateSessionKey(): string`, `getSymmetricKeySize(): ?int`, `getX509Certificate(): ?string`, `getX509Thumbprint(): ?string` and the static `fromEncryptedKeyElement(): XMLSecurityKey`.
+- **`XMLSecurityDSig::template` removed.** This unused constant held a `ds:`-prefixed Signature template. The library has used `BASE_TEMPLATE` (and `BASE_TEMPLATE_NOWS`) instead.
+- **`loadKey()` input.** It takes the key text or, with `$isFile = true`, a file path. An OpenSSL key object cannot be used, and a `file://` URI passed as the key text (without `$isFile`) is no longer resolved. Pass the PEM contents, or the path with `$isFile = true`.
+- **`encryptData()` and `decryptData()` called directly.**
+  - A private key cannot encrypt and a public key cannot decrypt; both throw. 3.1.x used `openssl_private_encrypt()` and `openssl_public_decrypt()`.
+  - With a signature algorithm key such as `RSA_SHA256`, 3.1.x used PKCS#1 v1.5. Since 4.0 the key uses RSA-OAEP with the key's digest (SHA-256 for `RSA_SHA256`), so ciphertext from 3.1.x does not decrypt with such a key, and ciphertext made by 4.0 or later is not read correctly by 3.1.x. To read 3.1.x PKCS#1 v1.5 data, use a key of type `XMLSecurityKey::RSA_1_5`.
+  - With an `RSA_1_5` key, `decryptData()` returns the plaintext only when it is 16, 24 or 32 bytes long (a session key). For any other length it returns 32 random bytes instead, as it does when decryption fails.
 
 ## Legacy mode
 `$dsig->enableLegacyMode()` / `$enc->enableLegacyMode()` restores **DOCTYPE (verify), XPath transforms on the low-level verify path (at most one per reference), SHA-1 signature/digest algorithms and RIPEMD-160 digests (verify), pre-5.0 digests of a document element reference (verify), RSA-1.5, and CBC data decryption** only (DSA signatures are not supported; on the signature side it adds rsa-sha1, hmac-sha1 and the sha1 and ripemd160 digests to `allowedSignatureAlgorithms` / `allowedDigestAlgorithms` and sets `acceptPre5RootElementDigests`; on the encryption side it sets `allowRSA15KeyTransport`, adds RSA-1.5 to `allowedKeyAlgorithms`, and adds `LEGACY_DATA_ALGORITHMS` — AES-CBC and TripleDES-CBC — to `allowedDataAlgorithms`; assigning any of these lists afterwards replaces it, so call `enableLegacyMode()` after configuring them). A previous `null` assignment still needs an edit, even if the next line calls `enableLegacyMode()`; for the standard legacy profile, remove the assignment and call it on the default configuration. That call enables several compatibility settings at once, so if only one additional algorithm is needed, widen just that list instead. See [Migrating null algorithm allowlists](#migrating-null-algorithm-allowlists). It does **not** undo the transforms `verifyDocument()` accepts, algorithm/key binding, uniform decrypt errors, decrypted-XML DOCTYPE rejection, Reference fail-closed behavior, SSRF rules, or the PHP/phpseclib requirements.
