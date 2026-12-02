@@ -12,8 +12,8 @@ Bug Fixes:
   wrote for subject names; a repeated attribute type in an issuer name is
   now written in full instead of as "Array".
   A name that contains & or < (for example OU=Research & Development) is
-  now written as text; before, PHP reported a warning and the element was
-  empty, also in 3.1.x and 4.0.x.
+  now written as text. Earlier versions could lose text or produce an empty
+  name when a subject or issuer value contained XML markup characters.
 - addReference() and addReferenceList() digest a reference without
   comments, matching verification. xmlseclibs resolves an omitted URI as
   the whole document (XMLDSig leaves an omitted-URI target to application
