@@ -495,6 +495,31 @@ BREAKING CHANGES:
   or convert them in a controlled process as described in the README.
 
 Compatibility:
+- XMLSecurityDSig checks SignedInfo against two new limits before it
+  canonicalizes SignedInfo, in sign(), verifyDocument(), verify() and
+  canonicalizeSignedInfo(). $maxSignedInfoNodes (default
+  MAX_SIGNEDINFO_NODES, 10000) counts SignedInfo itself, every node below
+  it, including whitespace-only text, and every ordinary attribute in that
+  subtree. $maxSignedInfoNamespaces (default MAX_SIGNEDINFO_NAMESPACES,
+  1000) counts the namespace declarations on the ancestors of SignedInfo,
+  on SignedInfo and on every element below it; each declaration counts,
+  including a redeclaration of a prefix that is already in scope. A
+  SignedInfo exactly at a limit is accepted; one over is rejected with an
+  Exception. sign() applies the same limits after the Signature is
+  attached to its parent node, so a failure leaves the document unchanged
+  as other signing failures do. Raise a value on both the signer and the
+  verifier to accept a larger SignedInfo; PHP_INT_MAX removes a limit.
+  enableLegacyMode() does not change either limit, so a signature over a
+  limit, including one verified in legacy mode, needs an explicit
+  increase. The check reads each ancestor and each node of SignedInfo
+  once and stops at the element that takes either count over its limit;
+  that element's attribute and declaration names are read in full.
+  canonicalizeSignedInfo() runs the check as soon as it has found the
+  single SignedInfo element, and passes each InclusiveNamespaces prefix to
+  canonicalizeData() once (the canonical bytes are unchanged).
+- verifyDocument() no longer canonicalizes SignedInfo before verify()
+  checks the SignatureMethod and SignatureValue. Documents with multiple
+  errors may now report a different error first.
 - omit_uri on a nested element now throws an Exception before a Reference
   is added. omit_uri on the document element digests the whole document,
   including any processing instruction before the root, as omit_uri on a
