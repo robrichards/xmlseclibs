@@ -2,6 +2,15 @@ xmlseclibs.php
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 XX, Dec 2026, 5.0.0 (unreleased)
 Bug Fixes:
+- add509Cert() with the subjectName or issuerSerial option writes every
+  attribute of the certificate's subject and issuer names again. Since 4.0 the
+  second and later attributes of a multi-valued RDN (for example
+  CN=Alice+OU=Eng) were left out of X509SubjectName and X509IssuerName, and
+  UID, DC, GN, street and the jurisdiction attributes were written with
+  different names than 3.1.x used (for example 0.9.2342.19200300.100.1.25
+  instead of DC, givenName instead of GN). The text is the same as 3.1.x
+  wrote for subject names; a repeated attribute type in an issuer name is
+  now written in full instead of as "Array".
 - addReference() and addReferenceList() digest a reference without
   comments, matching verification. xmlseclibs resolves an omitted URI as
   the whole document (XMLDSig leaves an omitted-URI target to application
