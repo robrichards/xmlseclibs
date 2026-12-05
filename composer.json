@@ -1,0 +1,26 @@
+{
+  "name": "robrichards/xmlseclibs",
+  "description": "A PHP library for XML Security",
+  "license": "BSD-3-Clause",
+  "keywords": [
+    "xml",
+    "xmldsig",
+    "signature",
+    "security"
+  ],
+  "homepage": "https://github.com/robrichards/xmlseclibs",
+  "autoload": {
+    "psr-4": {
+      "RobRichards\\XMLSecLibs\\": "src"
+    }
+  },
+  "require": {
+    "php": ">= 8.3",
+    "ext-dom": "*",
+    "ext-libxml": "*",
+    "phpseclib/phpseclib": "^3.0.58"
+  },
+  "suggest": {
+    "ext-openssl": "Improves phpseclib performance when available"
+  }
+}

@@ -1,0 +1,944 @@
+xmlseclibs.php
+|||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
+XX, Dec 2026, 5.0.0 (unreleased)
+Bug Fixes:
+- add509Cert() with the subjectName or issuerSerial option writes every
+  attribute of the certificate's subject and issuer names again. Since 4.0 the
+  second and later attributes of a multi-valued RDN (for example
+  CN=Alice+OU=Eng) were left out of X509SubjectName and X509IssuerName, and
+  UID, DC, GN, street and the jurisdiction attributes were written with
+  different names than 3.1.x used (for example 0.9.2342.19200300.100.1.25
+  instead of DC, givenName instead of GN). The text is the same as 3.1.x
+  wrote for subject names; a repeated attribute type in an issuer name is
+  now written in full instead of as "Array".
+  A name that contains & or < (for example OU=Research & Development) is
+  now written as text. Earlier versions could lose text or produce an empty
+  name when a subject or issuer value contained XML markup characters.
+- addReference() and addReferenceList() digest a reference without
+  comments, matching verification. xmlseclibs resolves an omitted URI as
+  the whole document (XMLDSig leaves an omitted-URI target to application
+  context). URI="" and URI="#id" follow their own specified
+  comment-removal rules. Those three forms are digested without comments,
+  so a WithComments canonicalization transform sees no comments on either
+  side. Previously a reference with a WithComments transform over XML
+  that contained comments produced a digest that validateReference() and
+  verifyDocument() could not reproduce. XML without comments, and every
+  transform that is not WithComments, produce the same digest as before.
+  Signatures with WithComments over XML containing comments produced by
+  earlier versions did not verify and must be re-signed.
+- addReference() and addReferenceList() no longer leave a partly built
+  Reference in SignedInfo when an exception is thrown while the Reference
+  is being built.   An ID attribute added for that Reference is removed, and
+  an ID attribute that was overwritten is restored with its original text.
+  If that attribute was registered as an ID (setIdAttribute(),
+  setIdAttributeNS() or setIdAttributeNode()), it is registered again, so
+  getElementById() still finds the element. An xml:id attribute that had
+  been unregistered with setIdAttributeNS(..., false) stays unregistered.
+  A namespace prefix binding added for that ID is removed with it,
+  including a redeclaration of a prefix that was bound to another
+  namespace. A binding that was already on the element or an ancestor
+  is left in place.
+- XMLSecurityDSig::sign() with a parent node no longer leaves a partly
+  built Signature in the caller's document when signing fails (for example
+  a key that is not loaded or a public key). The appended Signature is
+  removed, the signer keeps its previous template and SignatureMethod, and
+  the original exception is rethrown, so a retry with the same or a new
+  signer adds exactly one Signature. Only a Signature added by that call
+  is removed; the parent's existing children are left in place. A
+  SignatureValue insertion that returns false (DOMDocument
+  strictErrorChecking off) is reported as an exception and rolled back. A
+  missing canonicalization method or an incomplete SignedInfo template is
+  now reported before anything is appended. This applies in legacy mode as
+  well.
+- Decrypted Element and Content data is now parsed in the namespace context
+  of the EncryptedData's parent, so prefixes and default namespaces inherited
+  from ancestors resolve as they did before encryption. Existing ciphertext
+  recovers bindings that are still present on its original parent; data
+  produced by an older serializer that omitted an explicit xmlns="" cannot
+  indicate that the element had no namespace and takes the parent's default
+  namespace.
+- XMLSecEnc::decryptNode() with Type Element again replaces decrypted data
+  that starts with a byte order mark (UTF-8, UTF-16LE, UTF-16BE) or with an
+  XML declaration in UTF-16, as 4.0.2 did. Such data is parsed on its own,
+  with the same rules as before (a DOCTYPE is rejected), and its document
+  element is placed in the parent's namespace context as UTF-8. Other
+  Element data is parsed as before. This applies in legacy mode as well.
+- Encrypted Element data now carries its in-scope namespace declarations,
+  and xmlns="" is written where needed, so decryptors that do not parse in
+  context restore the same namespaces.
+- Encrypting a whole DOMDocument now writes xmlns="" on descendants that
+  have no namespace and sit under a default namespace (for example, nodes
+  created with createElement), so they come back with no namespace after
+  decryption. The caller's document is left unchanged.
+- Signatures over encrypted-then-decrypted content (inclusive and exclusive
+  c14n, enveloped and external references, Element and Content modes)
+  previously failed to verify in several cases and now verify.
+- Reference URI fragments are compared exactly to ID attribute values
+  (Id and the idKeys names), so an Id that contains a quote character
+  can be referenced. Fragments for ordinary Ids behave as before, in
+  legacy mode as well.
+- Reference URIs are treated as same-document only when empty or
+  beginning with # followed by a non-empty fragment.
+- XMLSecEnc::encryptKey() wraps the key bytes the data cipher uses. A
+  symmetric key loaded with more bytes than its algorithm needs (for
+  example 48 bytes for AES-256) previously had every byte wrapped, and the
+  receiver could not decrypt with RSA-1.5 key transport. Keys of exactly
+  the algorithm size are wrapped as before. The loaded key is not changed.
+- XMLSecEnc::encryptNode() and encryptReferences() throw "Key algorithm is
+  not supported for encryption" when given a key whose algorithm is neither
+  a symmetric cipher nor RSA-1.5, RSA-OAEP or RSA-OAEP-MGF1P (for example an
+  RSA-SHA256 or ECDSA key). Previously the EncryptedData was written with
+  that algorithm URI. The document is left unchanged.
+- encryptReferences() checks the key before it switches to a reference
+  template. If a later call throws, the previous template, node and type
+  are restored. An instance with no references is still a no-op, including
+  when the key is not an encryption key.
+- locateSignature() starts a new selection. It clears the previously
+  selected Signature, the nodes from getValidatedNodes() and the
+  canonicalized SignedInfo, including when it returns null or throws.
+  Only a successful lookup selects the new signature. verifyDocument()
+  uses the same reset, including when it throws before a lookup (for
+  example when the supplied key is not a key object). verify() throws
+  when no signature is selected, and otherwise canonicalizes SignedInfo
+  for the current selection when canonicalizeSignedInfo() has not been
+  called since. Calling canonicalizeSignedInfo() first still works, in
+  legacy mode as well.
+- A failed verifyDocument(), validateReference(), or verify() leaves
+  getValidatedNodes() with no nodes, including when the failure is not
+  an Exception. Nodes recorded for an earlier reference are cleared when
+  a later reference in the same call fails.
+  A later call on the same object does not keep nodes from an earlier
+  success. verify() leaves those nodes in place when it returns 1.
+- verifyDocument() checks the SignatureValue with the supplied key after
+  SignedInfo is canonicalized and before any reference is looked up,
+  canonicalized, or digested. An invalid signature fails before reference
+  processing. Reference transforms are checked after the signature and
+  before reference digests.
+- verifyDocument() accepts only canonicalization transforms (c14n, c14n
+  with comments, exclusive c14n, and exclusive c14n with comments) and the
+  enveloped-signature transform. Any other transform, including XPath, is
+  rejected before it is applied. This includes legacy mode.
+- On validateReference(), verify(), and getValidatedNodes(), the returned
+  node is the reference target. It may hold content outside the transformed
+  data that was digested. Callers using XPath filtering must apply their own
+  understanding of the transforms.
+- Only one XPath transform per reference is supported, when signing and
+  when verifying. Signing throws before it changes the document.
+  $maxXPathTransforms remains and is effectively capped at 1; a lower value
+  is still honored.
+- An XPath transform whose expression cannot be evaluated now raises
+  Exception("Canonicalization failed") during signing and reference
+  validation, with the PHP Error as the previous exception. Previously the
+  PHP Error was raised. An enveloped Signature is back in place when the
+  exception is raised. This applies in legacy mode as well.
+- XMLSecurityDSig::verify() throws when the key is not a signature key,
+  including when the key comes from locateKey().
+  XMLSecurityKey::verifySignature() returns 0 for those key types.
+- staticLocateKeyInfo() resolves a RetrievalMethod of type EncryptedKey with
+  a same-document URI (#id) only when exactly one XML Encryption EncryptedKey
+  element carries that Id. The URI fragment is compared to the Id attribute
+  exactly. When more than one does, it throws "Multiple EncryptedKey elements
+  with @Id='<id>'." before any candidate is processed, so the result no
+  longer depends on document order. Elements in other namespaces, and other
+  element types that use the same Id value, are not counted. A reference
+  that matches no EncryptedKey, and the unsupported forms (empty or external
+  URI, other Type), behave as before, as does an EncryptedKey embedded
+  directly in KeyInfo. Documents that repeat an EncryptedKey Id and relied
+  on the first element being used now throw. A fragment that is not
+  identical to the Id, including one that previously matched after quote
+  characters were removed from the fragment, does not resolve.
+- RSA-1.5 EncryptedKey decryption (legacy mode or the explicit RSA-1.5
+  opt-in) returns a key of the data algorithm's key size whether or not it
+  succeeds. staticLocateKeyInfo() and locateKeyInfo() pass that size to
+  the EncryptedKey key they return, for an embedded EncryptedKey and for a
+  RetrievalMethod. The size comes from the symmetric data key they are
+  given or, when no base key is given and the lookup starts at an
+  EncryptedData, from its EncryptionMethod if that algorithm is on the
+  allowed data algorithms. A
+  decrypted key of another length is replaced with random bytes of that
+  size, as a block that does not decrypt is, so both fail at the same later
+  step. Previously the replacement was always 32 bytes. New
+  XMLSecurityKey::setExpectedSessionKeySize() and
+  getExpectedSessionKeySize() let callers that build the EncryptedKey key
+  another way (for example with fromEncryptedKeyElement()) supply the size
+  before decryptKey(); the setter accepts 16, 24, 32 or null and throws
+  for any other value. Without a size, the behaviour is unchanged: 16, 24
+  and 32 byte keys are returned and anything else becomes 32 random bytes.
+  RSA-OAEP, keys that override decryptData(), and the direct RSA-1.5
+  EncryptedData error are not affected; the lookups set and check no size
+  on an RSA-OAEP EncryptedKey key, whatever size the data key reports.
+- RSA-OAEP decryption with the built-in XMLSecurityKey returns an empty
+  string for zero-byte plaintext, for both RSA-OAEP algorithms.
+  Previously an empty result was reported as
+  Exception(XMLSecurityKey::DECRYPTION_FAILURE), so an empty element
+  encrypted with RSA-OAEP in Content mode could not be decrypted.
+  XMLSecEnc::decryptNode() now returns the empty string, or with $replace
+  true leaves the element empty. OAEP decryption that fails still raises
+  that exception. An EncryptedKey whose decrypted key is empty now
+  decrypts to '' with decryptKey(), and still fails with that exception
+  when the unwrapped key is loaded. This applies in legacy mode as well.
+- staticLocateKeyInfo() treats an EncryptedKey as key material only when its
+  namespace is the XML Encryption namespace. fromEncryptedKeyElement() always
+  requires a key-transport algorithm.
+- Protocol element lookups keep the prefixes the library registered when the
+  document also binds those prefixes. Evaluation of a caller-supplied XPath
+  transform is unchanged.
+- Caller-supplied idNS mappings take precedence over document prefix
+  declarations when resolving references.
+- XMLSecEnc::encryptNode() encrypts before it writes EncryptionMethod,
+  replaces an existing direct EncryptionMethod child, and replaces
+  CipherValue text. A later call on the same instance, including
+  encryptReferences(), does not accumulate extra children.
+- XMLSecEnc::encryptNode() writes the Type attribute together with
+  EncryptionMethod and CipherValue, after encryption succeeds. Previously a
+  call that failed with a different Type changed the Type attribute of the
+  EncryptedData returned by an earlier call on the same instance. With
+  $replace = true, a node without a parent (Element) or a document node
+  (Content) is rejected before the template changes, and if replacing the
+  node fails the template's Type, EncryptionMethod and CipherValue are
+  restored. This applies in legacy mode as well.
+- RSA-OAEP xenc:KeySize accepts xs:integer forms (optional leading plus,
+  leading zeros, and surrounding whitespace). When present, it must match
+  the RSA modulus size in bits. A mismatch uses the generic decryption
+  failure. Omission is unchanged. Other unknown EncryptionMethod children
+  are still rejected.
+- enableLegacyMode() no longer lists the unsupported dsa-sha1 signature
+  algorithm. XMLSecurityKey::DSA_SHA1 remains defined.
+- XMLSecurityKey::loadKey() validates a symmetric key before storing it.
+  PEM, certificate, DER, and too-short input is rejected without replacing
+  a key already loaded on the object.
+- add509Cert() and staticAdd509Cert() limit a certificate downloaded over
+  http or https to XMLSecurityDSig::MAX_REMOTE_CERT_BYTES (1048576 bytes,
+  1 MiB). The limit applies to the body as it is read, so it also holds when
+  the server sends no Content-Length header. A body of exactly the limit is
+  accepted. Reading stops once one more byte shows the body is larger, and a
+  longer response throws "Remote certificate exceeds the maximum size of
+  1048576 bytes" before the data is parsed and before KeyInfo is created or
+  changed; an existing KeyInfo is left as it was. The stream is closed on
+  success and on failure. Inline certificates, file:// sources enabled with
+  allow_file_scheme, the URL and host restrictions, redirect handling and the
+  timeout are unchanged. A certificate response larger than 1 MiB that was
+  accepted before is now rejected.
+- Updated destination-address checks for remote certificate downloads and
+  corrected the HTTP Host header for IPv6 literals and non-default ports.
+- A certificate URL host name is resolved only by A/AAAA lookups. An alias
+  (CNAME) is followed, with up to eight additional lookups for CNAME-only
+  answers, to its final addresses, and all of them are checked. On the
+  first lookup of a name without a trailing dot, a CNAME whose owner is
+  that name plus a suffix is also followed. The
+  connection goes to one of the approved addresses. The URL's host name is
+  kept for the Host header, including a trailing dot when the URL has one;
+  TLS verification and SNI omit one trailing dot. If a lookup fails, an
+  alias loops or is too deep, or no address is found, the fetch is refused.
+- Reject a symmetric key shorter than the algorithm requires when the key
+  is used (AES-128: 16 bytes, AES-192: 24, AES-256: 32, TripleDES: 24,
+  for CBC and GCM). Encryption names the short key; decryption uses the
+  generic failure message. Longer keys are still truncated to that length.
+- A successful loadKey() that is not a certificate clears any previously
+  stored certificate thumbprint along with the certificate. A rejected
+  load leaves both unchanged.
+- XMLSecEnc::encryptKey() rejects a wrapping key that is not a key
+  transport algorithm before it changes the document.
+- Parse RSA-OAEP parameters (ds:DigestMethod, xenc11:MGF, xenc:OAEPparams)
+  from the EncryptionMethod of an EncryptedKey/EncryptedData, applying the
+  XML Encryption defaults (SHA-1/MGF1-SHA1, empty label) when absent. Restores
+  interoperability with senders such as Shibboleth IdP. Encryption now
+  serializes the OAEP parameters actually used. Adds
+  XMLSecurityKey::setOAEPParameters()/getOAEPParameters(). (#293) by @cmcfadden.
+- Apply allowedKeyAlgorithms to EncryptedKeys resolved via KeyInfo (embedded
+  or RetrievalMethod). staticLocateKeyInfo() and
+  XMLSecurityKey::fromEncryptedKeyElement() accept allowedKeyAlgorithms and
+  allowedDataAlgorithms as optional arguments. allowedDataAlgorithms is
+  copied onto the inner context and does not affect decryption.
+- Updated the verifyDocument() example to check the verified signature's
+  position before reading assertion values.
+- Updated the signing example to reference the document element, so the
+  verifyDocument() example receives the DOMElement it checks, and to keep
+  an Id the element already has ('overwrite' => false). A test runs both
+  examples together. The certificate download notes now say that the
+  connection is made to an address that passed the destination check.
+- Ciphertext-dependent failures during XML replacement now raise
+  Exception(XMLSecurityKey::DECRYPTION_FAILURE). This applies to
+  XMLSecEnc::decryptNode() with $replace true and Type Element or Content,
+  and covers cipher and padding failures in the built-in XMLSecurityKey,
+  decrypted data that is not well-formed XML or does not fit the Type, a
+  DOCTYPE in the decrypted data, and errors while inserting the decrypted
+  nodes, including a DOM insertion or removal that returns false. The
+  exception has no previous exception, and the document is left unchanged.
+  Exceptions thrown by a custom decryptData() implementation propagate
+  unchanged. This applies in legacy mode as well.
+- A Reference to the document element by ID (URI="#id") now digests only
+  that element. Previously, when no processing instruction came before the
+  document element, the whole document was digested instead, so a
+  processing instruction after the document element was part of the
+  digest, and adding one after signing made the Reference fail. A
+  processing instruction outside the referenced element is no longer part
+  of its digest, matching other XML Signature implementations. A Reference
+  without a URI or with URI="" still digests the whole document, including
+  processing instructions before and after the document element. The
+  digest changes only for a document element that has no processing
+  instruction before it and at least one after it; a processing
+  instruction before the document element already kept earlier versions
+  (including 3.1.5 and 4.0.2) to the element alone. Signatures created by
+  earlier versions over that pattern do not verify by default;
+  enableLegacyMode() sets the new
+  XMLSecurityDSig::$acceptPre5RootElementDigests, which also accepts the
+  earlier digest for that Reference on verifyDocument() and
+  validateReference(). The option affects verification only. Signing,
+  including in legacy mode, always uses the new digest, so a verifier on an
+  earlier version rejects a new signature over a document with that
+  pattern. In a mixed-version rollout where documents use that pattern,
+  upgrade verifiers before signers.
+
+BREAKING CHANGES:
+- An EncryptedKey requires a key transport algorithm (RSA-1.5, RSA-OAEP,
+  RSA-OAEP-MGF1P), independent of allowedKeyAlgorithms. Other algorithms
+  are rejected when the key is resolved, in decryptKey(), in decryptNode()
+  on an EncryptedKey, and in encryptKey() before the document is changed.
+  Symmetric key types (AES, 3DES) no longer load certificates or PEM/DER
+  key material in loadKey(); raw keys are unaffected. A symmetric key
+  shorter than the algorithm requires is rejected (AES-128: 16 bytes,
+  AES-192: 24, AES-256: 32, TripleDES: 24, for CBC and GCM). Longer keys
+  are still truncated to that length.
+- Reject encryption-only key types for signatures before emitting SignatureMethod.
+  Signing throws an actionable exception. verify() throws for a non-signature
+  key type. verifySignature() returns 0 for those key types. Use an
+  RSA-SHA*, ECDSA-SHA*, or HMAC signature key type; encryption/key transport is
+  unchanged.
+- RSA_OAEP (xmlenc11#rsa-oaep) ciphertext produced by 4.0.0-4.0.2 used
+  SHA-256/MGF1-SHA256 without declaring them, so it no longer decrypts through
+  default key resolution (which applies the declared SHA-1 defaults). Regenerate
+  it, or configure the key explicitly with setOAEPParameters(). There is no
+  automatic fallback. Hand-built RSA_OAEP keys still default to SHA-256.
+- XMLSecEnc::locateKey() reads only the direct EncryptionMethod child of the
+  given node; passing an ancestor of EncryptedData/EncryptedKey now returns
+  null, and EncryptedData without its own EncryptionMethod no longer picks up
+  a nested EncryptedKey's algorithm.
+- XMLSecEnc::locateKey() throws when a node has more than one EncryptionMethod.
+- allowedKeyAlgorithms/allowedDataAlgorithms set on XMLSecEnc now also apply to
+  EncryptedKey elements resolved by locateKeyInfo(); documents whose
+  EncryptedKey uses an algorithm outside the configured list are rejected.
+- XMLSecEnc::staticLocateKeyInfo() and XMLSecurityKey::fromEncryptedKeyElement()
+  have two new optional parameters ($allowedKeyAlgorithms,
+  $allowedDataAlgorithms). Subclasses that override either method with the
+  4.0 signature fail with a PHP fatal error ("Declaration ... must be
+  compatible"); add the two parameters to the override. New public methods
+  XMLSecurityKey::setOAEPParameters(), getOAEPParameters(), setOAEPKeySize() and
+  assertSignatureKey() can likewise conflict with same-named subclass methods.
+- XMLSecEnc::$allowedKeyAlgorithms now defaults to
+  XMLSecEnc::DEFAULT_KEY_ALGORITHMS (RSA-OAEP and RSA-OAEP-MGF1P), a
+  stricter default for key transport. The optional $allowedKeyAlgorithms
+  argument of staticLocateKeyInfo() and XMLSecurityKey::fromEncryptedKeyElement()
+  has the same default. RSA-OAEP with SHA-1 parameters (e.g. Shibboleth IdP)
+  is unaffected. Decrypting RSA-1.5 key transport now requires both
+  allowRSA15KeyTransport = true and RSA-1.5 in the allowlist
+  ($enc->allowedKeyAlgorithms[] = XMLSecurityKey::RSA_1_5); enableLegacyMode()
+  does both. To accept every key transport algorithm, assign
+  XMLSecEnc::SUPPORTED_KEY_ALGORITHMS.
+- Requires PHP 8.3 or later
+- Requires phpseclib 3.0.58 or later (4.0.2 required 3.0.57 or later).
+- Parsing an RSA-OAEP EncryptionMethod now rejects unknown or
+  wrongly-namespaced child elements, duplicate parameters, and
+  malformed content. 4.0.x ignored these children. An xenc:KeySize
+  of 1 to 999999, including a leading plus and leading zeros, is accepted.
+  When present, it must match the RSA key size in bits. Omission is unchanged.
+- Signature verification now defaults to SHA-2 algorithms.
+  XMLSecurityDSig::$allowedSignatureAlgorithms and $allowedDigestAlgorithms
+  default to DEFAULT_SIGNATURE_ALGORITHMS (RSA-SHA256/384/512, RSA-PSS
+  SHA256, ECDSA-SHA256/384/512) and DEFAULT_DIGEST_ALGORITHMS
+  (SHA-256/384/512), and apply to verify() and
+  validateReference() as well as verifyDocument(). Signing is unaffected.
+  SHA-1 (rsa-sha1, hmac-sha1, sha1 digests) and RIPEMD-160 digests
+  require enableLegacyMode(), which adds them to the lists, or adding them
+  to the lists explicitly. Documents signed by 3.1.x with a RIPEMD-160
+  DigestMethod verify in legacy mode. DSA signatures
+  are not supported. verify(), validateReference() and verifyDocument() apply
+  the same lists.
+- Data decryption now defaults to AES-GCM.
+  XMLSecEnc::$allowedDataAlgorithms defaults to DEFAULT_DATA_ALGORITHMS
+  (AES-128/192/256-GCM). This allowlist applies to an
+  EncryptedData whose EncryptionMethod is AES or 3DES. An EncryptedData
+  encrypted directly with an RSA key-transport algorithm is governed by
+  allowedKeyAlgorithms and allowRSA15KeyTransport, not allowedDataAlgorithms.
+  The $allowedDataAlgorithms argument of staticLocateKeyInfo() and
+  XMLSecurityKey::fromEncryptedKeyElement() defaults to the same list; it is
+  copied onto the inner context and does not affect decryption. AES-CBC and
+  TripleDES-CBC
+  require enableLegacyMode(), which adds LEGACY_DATA_ALGORITHMS, or an
+  explicit allowedDataAlgorithms list. To accept every data-encryption
+  algorithm, assign XMLSecEnc::SUPPORTED_DATA_ALGORITHMS. Encryption still
+  uses the algorithm of the caller-supplied key.
+- The algorithm allowlists are now always arrays and null is no longer
+  accepted. XMLSecurityDSig::$allowedSignatureAlgorithms and
+  $allowedDigestAlgorithms, and XMLSecEnc::$allowedKeyAlgorithms and
+  $allowedDataAlgorithms, are typed array properties, and the
+  $allowedKeyAlgorithms and $allowedDataAlgorithms arguments of
+  staticLocateKeyInfo() and XMLSecurityKey::fromEncryptedKeyElement() are
+  typed array. Assigning or passing null throws a TypeError. An empty
+  array allows no algorithm. verify(), validateDigest(),
+  validateReference() and verifyDocument() apply the configured lists in
+  the same way; verifyDocument() no longer substitutes the defaults for a
+  missing list.
+  Migration depends on how null was used. For verifyDocument(), remove
+  the assignment on a fresh instance, or assign the corresponding
+  DEFAULT_* constant to reset an already configured instance. For
+  low-level verification (verify(), validateDigest(), validateReference())
+  or decryption, list the algorithms the integration requires. Reserve
+  the new constants XMLSecurityDSig::SUPPORTED_SIGNATURE_ALGORITHMS,
+  SUPPORTED_DIGEST_ALGORITHMS, XMLSecEnc::SUPPORTED_KEY_ALGORITHMS and
+  SUPPORTED_DATA_ALGORITHMS for callers that deliberately want every
+  supported algorithm in that category. Moving a verifyDocument()
+  caller from null to SUPPORTED_* broadens its policy to include SHA-1
+  and RIPEMD-160.
+  A null assignment still needs an edit even if the next line calls
+  enableLegacyMode(). For the standard legacy profile, remove the null
+  assignment and call enableLegacyMode() on the default configuration.
+  That call enables several compatibility settings at once: on
+  XMLSecurityDSig it allows a DOCTYPE when locating a signature, allows
+  XPath transforms on the low-level verify path (at most one per
+  reference), raises the XPath transform and namespace limits, and adds
+  rsa-sha1, hmac-sha1 and the sha1 and ripemd160 digests to the
+  allowlists; on XMLSecEnc
+  it sets allowRSA15KeyTransport, adds RSA-1.5 to allowedKeyAlgorithms,
+  and adds AES-CBC and TripleDES-CBC (LEGACY_DATA_ALGORITHMS) to
+  allowedDataAlgorithms. It does not change the transforms
+  verifyDocument() accepts. If only one additional algorithm is needed,
+  widen just that list instead of calling enableLegacyMode().
+  Subclasses that redeclare these public properties must use the
+  compatible array type; a missing or nullable type is a PHP fatal
+  error. Otherwise-compatible overrides of staticLocateKeyInfo() and
+  fromEncryptedKeyElement() may keep a ?array or untyped parameter.
+- XMLSecurityDSig::verify() and XMLSecurityKey::verifySignature() no longer
+  return -1. They report three outcomes: verified (1), signature mismatch (0)
+  and verification could not be completed (an Exception is thrown). The
+  return value is still an integer and is only ever 1 or 0; it is not a
+  bool. The conditions that returned -1 now throw: a SignatureValue that is
+  not valid Base64, a key that has not been loaded or cannot be parsed, a
+  key of the wrong type for the algorithm, and asymmetric key material used
+  as an HMAC key. A key type that is not a signature key is unchanged:
+  verifySignature() returns 0 and verify() throws.
+  verify(...) === 1 still works for valid and mismatched signatures. On a
+  processing error that expression previously evaluated to false; now
+  verify() throws before the comparison runs. This also affects callers
+  that never checked for -1. Implementers who need every verification
+  failure to become an ordinary rejection should catch the exception at
+  their verification boundary. A 0 result or an exception leaves
+  getValidatedNodes() null, including after an earlier success on the same
+  object. verify() also throws when the key's verifySignature() returns
+  anything other than the integer 1 or 0. The same verification return values
+  and exception behavior apply in legacy mode.
+- Remove XMLSecurityDSig::generate_GUID(), deprecated since 1.4.1.
+  Use XMLSecurityDSig::generateGUID().
+- Remove XMLSecurityKey::getAlgorith(). Use XMLSecurityKey::getAlgorithm().
+- Remove the empty XMLSecurityDSig::appendCert() stub, deprecated in 4.0.0.
+  Use XMLSecurityDSig::add509Cert().
+- The built-in XMLSecurityKey no longer decrypts an EncryptedData encrypted
+  directly with an RSA-1.5 key (no EncryptedKey), even with
+  allowRSA15KeyTransport and RSA-1.5 in allowedKeyAlgorithms, or with
+  enableLegacyMode(). This includes such documents produced by 3.1.x. Every
+  input that reaches the built-in direct RSA-1.5 decryption path gets the
+  same capability error (a message starting with
+  XMLSecurityKey::DIRECT_RSA15_DECRYPTION_UNSUPPORTED) before key loading
+  or RSA decryption. Malformed XML or a missing CipherValue can still fail
+  earlier. With RSA-1.5 not enabled, the existing RSA-1.5 policy exception
+  is unchanged. A provider override (a key subclass that overrides
+  decryptData() and decrypts by other means) can handle the operation
+  itself; an override that delegates to parent::decryptData() gets the same
+  capability error. RSA-1.5 EncryptedKey decryption and direct calls to
+  decryptData() are not affected by this restriction; a correctly sized
+  RSA-1.5 session key still decrypts with the opt-in or legacy mode (see
+  the session key size entry above for other lengths).
+- encryptNode() and encryptReferences() with an RSA-1.5 key (direct RSA-1.5
+  encryption of the content) require allowRSA15KeyTransport = true, which
+  enableLegacyMode() sets. Otherwise they throw an exception whose message
+  starts with XMLSecEnc::DIRECT_RSA15_ENCRYPTION_DISABLED before the template
+  or the document is changed. encryptReferences() with no references is
+  still a no-op. The opt-in is send-only compatibility for a peer that
+  requires it, such as 3.1.x: the built-in key cannot decrypt the result.
+  encryptKey() is unchanged. Senders should encrypt the XML content with
+  AES-GCM and wrap the AES key with RSA-OAEP in an EncryptedKey. See the
+  README section "EncryptedData encrypted directly with RSA-1.5".
+- XMLSecEnc::decryptNode() with $replace true and Type Element or Content
+  throws "Failure decrypting Data" (XMLSecurityKey::DECRYPTION_FAILURE)
+  where it previously threw "Error parsing decrypted XML" or "Decrypted XML
+  must not contain a DOCTYPE". The checks for a missing parent or owner
+  document now run before decryption. Errors for the key, the algorithm
+  policy, a missing CipherValue and
+  XMLSecurityKey::DIRECT_RSA15_DECRYPTION_UNSUPPORTED keep their messages,
+  and exceptions thrown by a custom decryptData() implementation propagate
+  unchanged. decryptNode() with $replace false is unchanged.
+- Upgrading from 3.1.x: the following changes since 3.1.x affect stored
+  documents, keys and certificates, in default and legacy mode. The README
+  section "Upgrading from 3.1.x to 5.0: stored documents and keys" lists
+  them with examples.
+  XMLSecurityKey::$key holds the loaded key or certificate string; 3.1.x
+  replaced it with an OpenSSL key object for RSA keys and certificates.
+  The private key passphrase is read when the key is used for signing or
+  decryption, not in loadKey(), so it must stay set while the key is used.
+  add509Cert() with $isURL true no longer reads a path without a URL
+  scheme ("Invalid certificate URL"); pass the certificate contents, or a
+  file:// URL with the allow_file_scheme option.
+  A Reference whose content contains the Signature fails validation when
+  no transform excludes the Signature (an enveloped-signature transform,
+  or an XPath transform where XPath is allowed); 3.1.x removed the
+  Signature before every reference digest. Re-sign only those documents.
+  References to content that does not contain the Signature are not
+  affected.
+  An RSA-1.5 EncryptedKey whose decrypted session key is longer than the
+  data algorithm's key size was accepted by 3.1.x, which used the leading
+  bytes. With RSA-1.5 enabled and the expected key size set (as
+  locateKeyInfo() and staticLocateKeyInfo() do), the built-in path replaces
+  that key with random bytes of the expected size and continues, so it
+  cannot recover the original plaintext. The resulting error, or its
+  absence, does not reliably identify affected documents. Keys from
+  generateSessionKey() have the exact size. Re-encrypt affected documents,
+  or convert them in a controlled process as described in the README.
+
+Compatibility:
+- XMLSecurityDSig checks SignedInfo against two new limits before it
+  canonicalizes SignedInfo, in sign(), verifyDocument(), verify() and
+  canonicalizeSignedInfo(). $maxSignedInfoNodes (default
+  MAX_SIGNEDINFO_NODES, 10000) counts SignedInfo itself, every node below
+  it, including whitespace-only text, and every ordinary attribute in that
+  subtree. $maxSignedInfoNamespaces (default MAX_SIGNEDINFO_NAMESPACES,
+  1000) counts the namespace declarations on the ancestors of SignedInfo,
+  on SignedInfo and on every element below it; each declaration counts,
+  including a redeclaration of a prefix that is already in scope. A
+  SignedInfo exactly at a limit is accepted; one over is rejected with an
+  Exception. sign() applies the same limits after the Signature is
+  attached to its parent node, so a failure leaves the document unchanged
+  as other signing failures do. Raise a value on both the signer and the
+  verifier to accept a larger SignedInfo; PHP_INT_MAX removes a limit.
+  enableLegacyMode() does not change either limit, so a signature over a
+  limit, including one verified in legacy mode, needs an explicit
+  increase. The check reads each ancestor and each node of SignedInfo
+  once and stops at the element that takes either count over its limit;
+  that element's attribute and declaration names are read in full.
+  canonicalizeSignedInfo() runs the check as soon as it has found the
+  single SignedInfo element, and passes each InclusiveNamespaces prefix to
+  canonicalizeData() once (the canonical bytes are unchanged).
+- verifyDocument() no longer canonicalizes SignedInfo before verify()
+  checks the SignatureMethod and SignatureValue. Documents with multiple
+  errors may now report a different error first.
+- omit_uri on a nested element now throws an Exception before a Reference
+  is added. omit_uri on the document element digests the whole document,
+  including any processing instruction before the root, as omit_uri on a
+  DOMDocument does. Reference a nested element by ID instead. An omitted
+  URI and URI="" (force_uri) remain separate options.
+- composer.json declares ext-dom and ext-libxml, and xmlseclibs.php finds the
+  Composer autoloader when the package is installed as a dependency. Including
+  xmlseclibs.php directly keeps working.
+
+Notes:
+- Added SECURITY.md with supported versions and reporting instructions.
+- CI also runs the test suite and the packaged-consumer checks on PHP 8.3
+  with the lowest dependency versions composer.json allows (phpseclib
+  3.0.58), and fails if Composer installs a different version.
+- The README verifyDocument() example shows how to check the expected
+  element's name, namespace, and protocol-defined position, and how to
+  read only the selected application children from a returned node that
+  still contains the Signature element and its descendants. The 3.1 to
+  4.0 upgrade notes record this return value.
+- The README decryption example accepts only an EncryptedData Type of
+  XMLSecEnc::Element or XMLSecEnc::Content before calling decryptNode().
+
+14, Nov 2026, 4.0.2
+Bug Fixes:
+- Restore and extend ECDSA support (ecdsa-sha256/384/512, ECKeyValue)
+  by @danitalika. Adds XMLSecurityDSig::addECKeyValue(),
+  XMLSecurityKey::convertEC(), getECPublicKeyData(), and
+  $allowedECCurves (defaults to the P-256, P-384 and P-521 curves).
+
+Notes:
+- Requires phpseclib 3.0.57 or later (was ~3.0).
+
+19, Oct 2026, 4.0.1
+Security Improvements:
+- Harden HMAC key loading so asymmetric material cannot be used as an HMAC
+  secret. The same check applies when signing or verifying. Ordinary HMAC
+  secrets still load.
+
+22, Aug 2026, 4.0.0
+Features:
+- Add reference option omit_uri to skip adding a URI attribute on Reference
+  (also skips Id assignment on the referenced element, which exists only to
+  support the URI fragment)
+- Change selected XMLSecurityDSig private properties and methods to protected
+  so the class can be extended (gdespirito). refs #152
+- Add XMLSecurityDSig::ENVELOPED constant for the enveloped-signature Transform
+  URI; deprecate empty appendCert() stub (use add509Cert())
+
+Security Improvements:
+- Harden add509Cert() URL fetching against SSRF: only http/https by default
+  (file:// requires options['allow_file_scheme']); resolve the host and reject
+  loopback/private/link-local/reserved/CGNAT addresses; disable HTTP redirects
+- Reject IPv4-mapped / IPv4-compatible IPv6 certificate URL hosts (e.g.
+  ::ffff:127.0.0.1, ::ffff:169.254.169.254): unwrap the embedded IPv4 and apply
+  the same private/reserved/CGNAT checks (PHP's FILTER_FLAG_NO_* treats mapped
+  addresses as public)
+- Fail closed on unknown Reference Transform algorithms; recognize
+  enveloped-signature explicitly. validateReference() no longer always detaches
+  the Signature from the caller DOM (that broke C14N of ds:Object targets and
+  left half-mutated trees on failure); enveloped-signature removes Signature
+  only when it is a proper descendant of the node being digested
+- Tighten same-document Reference URIs to empty URI and "#id" only (reject
+  "?query", bare "#", and external URIs); share parsing between processRefNode()
+  and getRefNodeID(). Same-document refs always omit comments
+- Reject hostile idKeys attribute names (no whitespace / XPath operators) via
+  Utils\XPath::filterAttrName; invalid names throw
+- Reject duplicate CanonicalizationMethod / SignatureMethod under SignedInfo and
+  duplicate DigestMethod / DigestValue / SignatureValue during verify
+- Reset the cached DOMXPath in locateSignature() so instance reuse across
+  documents cannot fatal with "Node from wrong document"
+- verifyDocument() no longer permanently overwrites instance algorithm
+  allowlists (restored in finally)
+- addReference() / addReferenceList() / sign() / add509Cert() throw instead of
+  silently no-oping when SignedInfo / signature context is missing; sign()
+  requires setCanonicalMethod() and a SignatureMethod element
+- Require correct namespace URIs for InclusiveNamespaces (exc-c14n) and XPath
+  transform children (not localName alone)
+- Reject a DOCTYPE in decrypted XML (defense against entity-expansion / XXE in
+  attacker-crafted encrypted content)
+- Reject a DOCTYPE in documents being signature-verified (locateSignature). Closes
+  the entity-reference signature bypass where an Id="&e;" attribute is resolved by
+  getAttribute() but invisible to the XPath reference lookup (libxml2
+  xmlXPathNodeValHash bug, the CVE-2025-23369 root cause), letting verify()
+  validate a different node than the application reads. Opt out with
+  XMLSecurityDSig::$forbidDoctype = false
+- Deny RSA-1.5 (PKCS#1 v1.5) key transport on decryption by default
+  (Bleichenbacher / XML-Encryption backward-compatibility attack); opt in via
+  XMLSecEnc::$allowRSA15KeyTransport. Add optional key-transport / data
+  algorithm allowlists ($allowedKeyAlgorithms / $allowedDataAlgorithms, with
+  DEFAULT_KEY_ALGORITHMS / DEFAULT_DATA_ALGORITHMS presets)
+- Use a single generic "Failure decrypting Data" error for all decryption
+  failures (bad padding, cipher error, failed RSA unwrap) so callers cannot
+  build a CBC padding oracle from distinguishable errors. Catch and normalize
+  phpseclib throws (LengthException, BadDecryptionException, RuntimeException,
+  etc.) on symmetric and RSA decrypt paths so exception type/message cannot
+  form a ciphertext-validity oracle either.
+- Add verifyDocument(): safe-by-default signature verification that requires a
+  caller-pinned key (never trusts KeyInfo), enforces a SignatureMethod/DigestMethod
+  algorithm allowlist, fails closed on unvalidated references, and returns the
+  validated node set. New $allowedSignatureAlgorithms / $allowedDigestAlgorithms
+  properties (default strong: SHA-256+ digests, RSA-SHA-256+/PSS signatures);
+  the low-level verify()/validateReference() primitives remain unrestricted for
+  backward compatibility unless these properties are set (except the
+  SignatureMethod/key-algorithm binding, which is always enforced -- see below).
+- Reject asymmetric key material (X.509 certificate / PEM public key) being
+  loaded as an HMAC key; prevents signature key/algorithm confusion forgery
+- verify() now always binds the document's SignatureMethod to the algorithm of
+  the supplied key (previously only when $allowedSignatureAlgorithms was set),
+  so a mismatch is rejected even on the low-level path. Blocks algorithm
+  substitution / key confusion (e.g. downgrading an RSA signature to hmac-sha1
+  so a public key is used as the HMAC secret)
+- Bound EncryptedKey / RetrievalMethod resolution depth (prevents recursive
+  key-reference DoS / memory exhaustion)
+- Reject XPath (REC-xpath-19991116) Transforms during verification by default.
+  The transform evaluates a document-supplied XPath expression in 
+  validateReference()  before any crypto runs, so a crafted expression is a 
+  pre-auth CPU denial-of-service; the expression is arbitrary XPath by design 
+  and cannot be sanitized. SAML / WS-Security do not use XPath transforms. Opt in
+  with XMLSecurityDSig::$allowXPathTransforms = true. Signing is unaffected
+- Cap XPath transforms (max 5) and namespaces per XPath transform (max 20);
+  overridable via $maxXPathTransforms / $maxXPathNamespaces
+- Fail closed on unresolved, external, and duplicate-Id Reference URIs
+- Reject unknown CanonicalizationMethod algorithms
+- Use hash_equals for digest and HMAC compares; HMAC verify returns 1/0
+- Validate ISO 10126 pad length on CBC decrypt
+- Harden decrypted XML parsing (LIBXML_NONET); restrict certificate URL fetches
+- Use random_bytes for GUID generation
+
+Features:
+- Remove support for PHP < 8.0
+- add support for RSA PSS (Julius Türich and joonlabs)
+- use phpseclib for encrypting rsa-oaep and rsa-oaep-mgf1p 
+  (Julius Türich and joonlabs)
+- use phpseclib for all crypto (symmetric, RSA-1.5, RSA signatures,
+  X.509); OpenSSL extension is now optional
+- Add XMLSecurityDSig::setSignatureId() to set an Id on the Signature element
+  without mutating sigNode directly
+- Add enableLegacyMode() on XMLSecurityDSig and XMLSecEnc: one call restores
+  pre-4.0 interoperability defaults (accept DOCTYPE, allow XPath transforms
+  without count caps, allow RSA-1.5 key transport). Does not undo always-on
+  cryptographic hardening (algorithm/key binding, uniform decrypt errors,
+  hash_equals, decrypted-XML DOCTYPE rejection, etc.). Temporary migration aid.
+- Make transforms element configurable with options array, default true
+- Add optional $options constructor argument on XMLSecurityDSig; pass
+  'stripWhitespace' => true (default false) to build signatures from a
+  compact template with no whitespace between elements (BASE_TEMPLATE_NOWS)
+- Add optional $options constructor argument on XMLSecEnc; pass
+  'stripWhitespace' => true (default false) to build EncryptedData from a
+  compact template with no whitespace between elements (template_NOWS)
+
+Notes:
+- Prefer RSA-OAEP and AES-GCM for new deployments; RSA-1.5 and CBC remain
+  for legacy XML Encryption interoperability
+- Always check verify() === 1; use getValidatedNodes() for SAML/WS-Security
+- Do not trust KeyInfo certificates alone — pin or validate against a trust store
+- Prefer secure defaults; use enableLegacyMode() only while migrating peers
+
+Improvements:
+- Fix deprecation notice in makeAsnSegment() under PHP 8.5
+- Update parameter type in XMLSecurityDSig::addReference() and addRefInternal()
+- Tighten XMLSecEnc PHPDoc types for algorithm allowlists, references, and
+  encrypt/decrypt return values
+- Harden XMLSecurityDSig DOM handling for static analysis: require DOMElement
+  before attribute access on XPath results, correct locateSignature /
+  reference / staticAdd509Cert PHPDocs, guard failed XPath queries and missing
+  SignatureMethod nodes, and remove dead null comparisons
+
+Bug Fixes:
+- Compact signature template (XMLSecurityDSig 'stripWhitespace' option) removes
+  inter-element whitespace that caused signature mismatch with C# SignedXml and
+  Python signxml.
+- Compact encryption template (XMLSecEnc 'stripWhitespace' option) removes
+  inter-element whitespace from EncryptedData for peers that reject significant
+  whitespace between elements.
+- Guard XMLSecEnc encrypt/decrypt and EncryptedKey construction against null
+  DOM nodes, uninitialized templates, and non-string crypto results that could
+  fatal under PHP 8; prefer getAlgorithm() when writing EncryptionMethod
+
+12, Dec 2025, 3.1.5
+Security:
+- Validate AES-GCM Authentication Tag (Sideni)
+
+08, Dec 2025, 3.1.4
+Security:
+- fix canonicalization bypass error (d0ge)
+
+20, Nov 2024, 3.1.3
+Bug Fixes:
+- remove loadKey check due to BC issues
+
+20, Nov 2024, 3.1.2
+Improvements:
+- Add tab to list of whitespace values to remove from cert. refs #252
+- loadKey should check return value for openssl_get_privatekey (sammarshallou)
+- Switch to GitHub actions (SharkMachine)
+
+05, Sep 2020, 3.1.1
+Features:
+- Support OAEP (iggyvolz)
+
+Bug Fixes:
+- Fix AES128 (iggyvolz)
+
+Improvements:
+- Fix tests for older PHP
+
+22, Apr 2020, 3.1.0
+Features:
+- Support AES-GCM. Requires PHP 7.1. (François Kooman)
+
+Improvements:
+- Fix Travis tests for older PHP versions.
+- Use DOMElement interface to fix some IDEs reporting documentation errors
+
+Bug Fixes:
+- FIX missing InclusiveNamespaces PrefixList from Java + Apache WSS4J. (njake)
+
+06, Nov 2019, 3.0.4
+Security Improvements:
+- Insure only a single SignedInfo element exists within a signature during 
+  verification. Refs CVE-2019-3465.
+Bug Fixes:
+- Fix variable casing.
+
+15, Nov 2018, 3.0.3
+Bug Fixes:
+- Fix casing of class name. (Willem Stuursma-Ruwen)
+- Fix Xpath casing. (Tim van Dijen)
+
+Improvements:
+- Make PCRE2 compliant. (Stefan Winter)
+- Add PHP 7.3 support. (Stefan Winter)
+
+27, Sep 2018, 3.0.2
+Security Improvements:
+- OpenSSL is now a requirement rather than suggestion. (Slaven Bacelic)
+- Filter input to avoid XPath injection. (Jaime Pérez)
+
+Bug Fixes:
+- Fix missing parentheses (Tim van Dijen)
+
+Improvements:
+- Use strict comparison operator to compare digest values. (Jaime Pérez)
+- Remove call to file_get_contents that doesn't even work. (Jaime Pérez)
+- Document potentially dangerous return value behaviour. (Thijs Kinkhorst)
+
+31, Aug 2017, 3.0.1
+Bug Fixes:
+- Fixed missing () in function call. (Dennis Væversted)
+
+Improvements:
+- Add OneLogin to supported software.
+- Add .gitattributes to remove unneeded files. (Filippo Tessarotto)
+- Fix bug in example code. (Dan Church)
+- Travis: add PHP 7.1, move hhvm to allowed failures. (Thijs Kinkhorst)
+- Drop failing extract-win-cert test (Thijs Kinkhorst). (Thijs Kinkhorst)
+- Add comments to warn about return values of verify(). (Thijs Kinkhorst)
+- Fix tests to properly check return code of verify(). (Thijs Kinkhorst)
+- Restore support for PHP >= 5.4. (Jaime Pérez)
+
+25, May 2017, 3.0.0
+Improvements:
+- Remove use of mcrypt (skymeyer)
+
+08, Sep 2016, 2.0.1
+Bug Fixes:
+- Strip whitespace characters when parsing X509Certificate. fixes #84
+  (klemen.bratec)
+- Certificate 'subject' values can be arrays. fixes #80 (Andreas Stangl)
+- HHVM signing node with ID attribute w/out namespace regenerates ID value.
+  fixes #88 (Milos Tomic)
+
+Improvements:
+- Fix typos and add some PHPDoc Blocks. (gfaust-qb)
+- Update lightSAML link. (Milos Tomic)
+- Update copyright dates.
+
+31, Jul 2015, 2.0.0
+Features:
+- Namespace support. Classes now in the RobRichards\XMLSecLibs\ namespace.
+
+Improvements:
+- Dropped support for PHP 5.2
+
+31, Jul 2015, 1.4.1
+Bug Fixes:
+- Allow for large digest values that may have line breaks. fixes #62
+
+Features:
+- Support for locating specific signature when multiple exist in 
+  document. (griga3k)
+
+Improvements:
+- Add optional argument to XMLSecurityDSig to define the prefix to be used, 
+  also allowing for null to use no prefix, for the dsig namespace. fixes #13
+- Code cleanup
+- Depreciated XMLSecurityDSig::generate_GUID for XMLSecurityDSig::generateGUID
+
+23, Jun 2015, 1.4.0
+Features:
+- Support for PSR-0 standard.
+- Support for X509SubjectName. (Milos Tomic)
+- Add HMAC-SHA1 support.
+
+Improvements:
+- Add how to install to README. (Bernardo Vieira da Silva)
+- Code cleanup. (Jaime Pérez)
+- Normalilze tests. (Hidde Wieringa)
+- Add basic usage to README. (Hidde Wieringa)
+
+21, May 2015, 1.3.2
+Bug Fixes:
+- Fix Undefined variable notice. (dpieper85)
+- Fix typo when setting MimeType attribute. (Eugene OZ)
+- Fix validateReference() with enveloping signatures
+
+Features:
+- canonicalizeData performance optimization. (Jaime Pérez)
+- Add composer support (Maks3w)
+
+19, Jun 2013, 1.3.1
+Features:
+- return encrypted node from XMLSecEnc::encryptNode() when replace is set to 
+  false. (Olav)
+- Add support for RSA SHA384 and RSA_SHA512 and SHA384 digest. (Jaime Prez)
+- Add options parameter to the add cert methods.
+- Add optional issuerSerial creation with cert
+
+Bug Fixes:
+- Fix persisted Id when namespaced. (Koen Thomeer)
+
+Improvements:
+- Add LICENSE file
+- Convert CHANGELOG.txt to UTF-8
+
+26, Sep 2011, 1.3.0
+Features:
+- Add param to append sig to node when signing. Fixes a problem when using 
+  inclusive canonicalization to append a signature within a namespaced subtree.
+  ex. $objDSig->sign($objKey, $appendToNode);
+- Add ability to encrypt by reference
+- Add support for refences within an encrypted key
+- Add thumbprint generation capability (XMLSecurityKey->getX509Thumbprint() and 
+  XMLSecurityKey::getRawThumbprint($cert))
+- Return signature element node from XMLSecurityDSig::insertSignature() and 
+  XMLSecurityDSig::appendSignature() methods
+- Support for <ds:RetrievalMethod> with simple URI Id reference.
+- Add XMLSecurityKey::getSymmetricKeySize() method (Olav)
+- Add XMLSecEnc::getCipherValue() method (Olav)
+- Improve XMLSecurityKey:generateSessionKey() logic (Olav)
+
+Bug Fixes:
+- Change split() to explode() as split is now depreciated
+- ds:References using empty or simple URI Id reference should never include 
+  comments in canonicalized data.
+- Make sure that the elements in EncryptedData are emitted in the correct 
+  sequence.
+
+11 Jan 2010, 1.2.2
+Features:
+- Add support XPath support when creating signature. Provides support for 
+  working with EBXML documents.
+- Add reference option to force creation of URI attribute. For use
+  when adding a DOM Document where by default no URI attribute is added.
+- Add support for RSA-SHA256
+
+Bug Fixes:
+- fix bug #5: createDOMDocumentFragment() in decryptNode when data is node 
+  content (patch by Francois Wang)
+
+
+08 Jul 2008, 1.2.1
+Features:
+- Attempt to use mhash when hash extension is not present. (Alfredo Cubitos).
+- Add fallback to built-in sha1 if both hash and mhash are not available and 
+  throw error for other for other missing hashes. (patch by Olav Morken).
+- Add getX509Certificate method to retrieve the x509 cert used for Key. 
+  (patch by Olav Morken).
+- Add getValidatedNodes method to retrieve the elements signed by the 
+  signature. (patch by Olav Morken).
+- Add insertSignature method for precision signature insertion. Merge 
+  functionality from appendSignature in the process. (Olav Morken, Rob).
+- Finally add some tests
+
+Bug Fixes:
+- Fix canonicalization for Document node when using PHP < 5.2.
+- Add padding for RSA_SHA1. (patch by Olav Morken).
+
+
+27 Nov 2007, 1.2.0
+Features:
+- New addReference/List option (overwrite). Boolean flag indicating if URI
+  value should be overwritten if already existing within document.
+  Default is TRUE to maintain BC.
+
+18 Nov 2007, 1.1.2
+Bug Fixes:
+- Remove closing PHP tag to fix extra whitespace characters from being output
+
+11 Nov 2007, 1.1.1
+Features:
+- Add getRefNodeID() and getRefIDs() methods missed in previous release.
+  Provide functionality to find URIs of existing reference nodes.
+  Required by simpleSAMLphp project
+
+Bug Fixes:
+- Remove erroneous whitespace causing issues under certain circumastances.
+
+18 Oct 2007, 1.1.0
+Features:
+- Enable creation of enveloping signature. This allows the creation of
+  managed information cards.
+- Add addObject method for enveloping signatures.
+- Add staticGet509XCerts method. Chained certificates within a PEM file can
+  now be added within the X509Data node.
+- Add xpath support within transformations.
+- Add InclusiveNamespaces prefix list support within exclusive transformations.
+
+Bug Fixes:
+- Initialize random number generator for mcrypt_create_iv. (Joan Cornadó).
+- Fix an interoperability issue with .NET when encrypting data in CBC mode.
+  (Joan Cornadó).
