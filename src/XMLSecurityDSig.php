@@ -1853,7 +1853,7 @@ class XMLSecurityDSig
      * @return int 1 or 0
      * @throws Exception when verification could not be completed
      */
-    public function verify($objKey)
+    public function verify(#[\SensitiveParameter] $objKey)
     {
         try {
             if (! $this->sigNode instanceof DOMElement) {
@@ -2063,7 +2063,7 @@ class XMLSecurityDSig
      *         mismatch (verify() returned 0) and a processing error
      *         (verify() threw).
      */
-    public function verifyDocument($objKey, $objDoc, $pos = 0)
+    public function verifyDocument(#[\SensitiveParameter] $objKey, $objDoc, $pos = 0)
     {
         $this->resetVerificationState();
 
@@ -2114,7 +2114,7 @@ class XMLSecurityDSig
      * @param string $data
      * @return mixed|string
      */
-    public function signData($objKey, $data)
+    public function signData(#[\SensitiveParameter] $objKey, $data)
     {
         return $objKey->signData($data);
     }
@@ -2131,7 +2131,7 @@ class XMLSecurityDSig
      * @param XMLSecurityKey $objKey
      * @param null|DOMNode $appendToNode
      */
-    public function sign($objKey, $appendToNode = null)
+    public function sign(#[\SensitiveParameter] $objKey, $appendToNode = null)
     {
         // Check before appending a Signature or emitting its SignatureMethod.
         $objKey->assertSignatureKey();
@@ -2293,7 +2293,7 @@ class XMLSecurityDSig
      * @param XMLSecurityKey $objKey
      * @param null|DOMNode $parent
      */
-    public function appendKey($objKey, $parent=null)
+    public function appendKey(#[\SensitiveParameter] $objKey, $parent=null)
     {
         $objKey->serializeKey($parent);
     }
@@ -3040,7 +3040,7 @@ class XMLSecurityDSig
      * @return DOMNode The KeyInfo element node
      * @throws Exception
      */
-    public function addECKeyValue($objKey)
+    public function addECKeyValue(#[\SensitiveParameter] $objKey)
     {
         $ecData = $objKey->getECPublicKeyData();
         $baseDoc = $this->sigNode->ownerDocument;
