@@ -7,10 +7,12 @@ frame in an exception trace. For failures while loading or using a key
 that is rejected, a failed RSA decryption), no string argument in
 getTrace() or getTraceAsString(), including those of previous exceptions,
 contains the passphrase or key bytes, and no frame has a phpseclib
-private key object as an argument. Exception classes and messages are
-unchanged. XMLSecurityDSig and XMLSecEnc are run in default and legacy
-mode. XMLSecurityKey objects passed by the caller are objects in the
-trace and are not inspected here.
+private key object or an XMLSecurityKey object as an argument: the
+methods of XMLSecurityDSig and XMLSecEnc that take a key object, such as
+sign(), signData(), verifyDocument(), encryptKey() and decryptNode(),
+show a SensitiveParameterValue in its place. Exception classes and
+messages are unchanged. XMLSecurityDSig and XMLSecEnc are run in default
+and legacy mode.
 --INI--
 zend.exception_ignore_args=0
 zend.exception_string_param_max_len=15
@@ -67,6 +69,9 @@ function findings(Throwable $e, array $secrets) {
             foreach ($frame['args'] ?? array() as $arg) {
                 if ($arg instanceof \phpseclib3\Crypt\Common\PrivateKey) {
                     $found[] = "$depth#$i $name: private key object";
+                }
+                if ($arg instanceof XMLSecurityKey) {
+                    $found[] = "$depth#$i $name: XMLSecurityKey object";
                 }
                 collectStrings($arg, $strings);
             }
@@ -169,6 +174,28 @@ check('AES-256 loadKey, short key', function () use ($symKey) {
     $k = new XMLSecurityKey(XMLSecurityKey::AES256_CBC);
     $k->loadKey($symKey);
 });
+check('XMLSecurityDSig::signData(), wrong passphrase', function () use ($rsaEnc, $wrong) {
+    $dsig = new XMLSecurityDSig();
+    $dsig->signData(privateKey(XMLSecurityKey::RSA_SHA256, $rsaEnc, $wrong), 'data');
+});
+check('XMLSecEnc::encryptKey(), private key as transport key', function () use ($rsaEnc, $right) {
+    $doc = new DOMDocument();
+    $doc->loadXML('<root><item>value</item></root>');
+    $session = new XMLSecurityKey(XMLSecurityKey::AES256_GCM);
+    $session->generateSessionKey();
+    $enc = new XMLSecEnc();
+    $enc->setNode($doc->documentElement->firstChild);
+    $enc->type = XMLSecEnc::Element;
+    $enc->encryptKey(privateKey(XMLSecurityKey::RSA_OAEP_MGF1P, $rsaEnc, $right), $session);
+});
+check('XMLSecEnc::encryptNode(), key without data', function () {
+    $doc = new DOMDocument();
+    $doc->loadXML('<root><item>value</item></root>');
+    $enc = new XMLSecEnc();
+    $enc->setNode($doc->documentElement->firstChild);
+    $enc->type = XMLSecEnc::Element;
+    $enc->encryptNode(new XMLSecurityKey(XMLSecurityKey::AES256_GCM));
+});
 foreach (array(false, true) as $legacy) {
     $mode = $legacy ? 'legacy' : 'default';
     check("sign(), wrong passphrase, $mode", function () use ($rsaEnc, $wrong, $legacy) {
@@ -182,6 +209,26 @@ foreach (array(false, true) as $legacy) {
         $dsig->addReference($doc, XMLSecurityDSig::SHA256, array('http://www.w3.org/2000/09/xmldsig#enveloped-signature'));
         $dsig->sign(privateKey(XMLSecurityKey::RSA_SHA256, $rsaEnc, $wrong), $doc->documentElement);
     });
+    check("verifyDocument(), key type mismatch, $mode", function () use ($rsaPem, $legacy) {
+        $doc = new DOMDocument();
+        $doc->loadXML('<root><item>value</item></root>');
+        $dsig = new XMLSecurityDSig();
+        if ($legacy) {
+            $dsig->enableLegacyMode();
+        }
+        $dsig->setCanonicalMethod(XMLSecurityDSig::EXC_C14N);
+        $dsig->addReference($doc, XMLSecurityDSig::SHA256, array('http://www.w3.org/2000/09/xmldsig#enveloped-signature'));
+        $private = new XMLSecurityKey(XMLSecurityKey::RSA_SHA256, array('type' => 'private'));
+        $private->loadKey($rsaPem);
+        $dsig->sign($private, $doc->documentElement);
+        $verifier = new XMLSecurityDSig();
+        if ($legacy) {
+            $verifier->enableLegacyMode();
+        }
+        $hmac = new XMLSecurityKey(XMLSecurityKey::HMAC_SHA1);
+        $hmac->key = $rsaPem;
+        $verifier->verifyDocument($hmac, $doc);
+    });
     check("decrypt, wrong passphrase, $mode", function () use ($xml, $rsaEnc, $wrong, $legacy) {
         decryptDocument($xml, $rsaEnc, $wrong, $legacy);
     });
@@ -192,6 +239,21 @@ foreach (array(false, true) as $legacy) {
         decryptDocument($xml, $rsaEnc, $right, $legacy);
     });
 }
+/* The key argument of sign() is recorded as a SensitiveParameterValue. */
+try {
+    $doc = new DOMDocument();
+    $doc->loadXML('<root/>');
+    $dsig = new XMLSecurityDSig();
+    $dsig->setCanonicalMethod(XMLSecurityDSig::EXC_C14N);
+    $dsig->addReference($doc, XMLSecurityDSig::SHA256, array('http://www.w3.org/2000/09/xmldsig#enveloped-signature'));
+    $dsig->sign(privateKey(XMLSecurityKey::RSA_SHA256, $rsaEnc, $wrong), $doc->documentElement);
+} catch (Throwable $e) {
+    foreach ($e->getTrace() as $frame) {
+        if (($frame['function'] ?? '') === 'sign') {
+            echo 'sign() argument: ', get_class($frame['args'][0]), "\n";
+        }
+    }
+}
 ?>
 --EXPECT--
 signData, wrong passphrase: phpseclib3\Exception\NoKeyLoadedException: Unable to read key: clean
@@ -200,11 +262,17 @@ getECPublicKeyData, wrong passphrase: phpseclib3\Exception\NoKeyLoadedException:
 signData, EC key for RSA-SHA256: Exception: Expected an RSA key: clean
 HMAC loadKey, RSA private key: Exception: Asymmetric key material cannot be used as an HMAC key: clean
 AES-256 loadKey, short key: Exception: Failure decrypting Data: clean
+XMLSecurityDSig::signData(), wrong passphrase: phpseclib3\Exception\NoKeyLoadedException: Unable to read key: clean
+XMLSecEnc::encryptKey(), private key as transport key: Exception: Encrypting with a private key is not supported: clean
+XMLSecEnc::encryptNode(), key without data: Exception: Key is not loaded: clean
 sign(), wrong passphrase, default: phpseclib3\Exception\NoKeyLoadedException: Unable to read key: clean
+verifyDocument(), key type mismatch, default: Exception: SignatureMethod algorithm does not match the supplied key type: clean
 decrypt, wrong passphrase, default: phpseclib3\Exception\NoKeyLoadedException: Unable to read key: clean
 decrypt, EncryptedKey does not decrypt, default: Exception: Failure decrypting Data: clean
 decrypt, right passphrase, default: no exception
 sign(), wrong passphrase, legacy: phpseclib3\Exception\NoKeyLoadedException: Unable to read key: clean
+verifyDocument(), key type mismatch, legacy: Exception: SignatureMethod algorithm does not match the supplied key type: clean
 decrypt, wrong passphrase, legacy: phpseclib3\Exception\NoKeyLoadedException: Unable to read key: clean
 decrypt, EncryptedKey does not decrypt, legacy: Exception: Failure decrypting Data: clean
 decrypt, right passphrase, legacy: no exception
+sign() argument: SensitiveParameterValue
