@@ -73,7 +73,7 @@ final class KeyTransportAlgorithms
      * @return void
      * @throws Exception
      */
-    public static function assertEncryptionAlgorithm(XMLSecurityKey $objKey): void
+    public static function assertEncryptionAlgorithm(#[\SensitiveParameter] XMLSecurityKey $objKey): void
     {
         if ($objKey->isSymmetricCipher()) {
             return;
@@ -92,7 +92,7 @@ final class KeyTransportAlgorithms
      * @return void
      * @throws Exception
      */
-    public static function assertAlgorithm(XMLSecurityKey $objKey): void
+    public static function assertAlgorithm(#[\SensitiveParameter] XMLSecurityKey $objKey): void
     {
         $algorithm = $objKey->getAlgorithm();
         if (! is_string($algorithm) || ! in_array($algorithm, self::ALGORITHMS, true)) {

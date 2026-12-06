@@ -300,7 +300,7 @@ class XMLSecEnc
      * @return DOMElement|DOMDocument  The <xenc:EncryptedData> element, or the encryption
      *                                 document when replacing a document node.
      */
-    public function encryptNode($objKey, $replace = true)
+    public function encryptNode(#[\SensitiveParameter] $objKey, $replace = true)
     {
         $data = '';
         if (empty($this->rawNode)) {
@@ -485,7 +485,7 @@ class XMLSecEnc
      * @return void
      * @throws Exception
      */
-    public function encryptReferences($objKey)
+    public function encryptReferences(#[\SensitiveParameter] $objKey)
     {
         if (count($this->references) === 0) {
             return;
@@ -594,7 +594,7 @@ class XMLSecEnc
      *
      * @return string|DOMNode|DOMDocument  The decrypted data.
      */
-    public function decryptNode($objKey, $replace=true)
+    public function decryptNode(#[\SensitiveParameter] $objKey, $replace=true)
     {
         if (! $objKey instanceof XMLSecurityKey) {
             throw new Exception('Invalid Key');
@@ -1175,7 +1175,7 @@ class XMLSecEnc
      * @return void
      * @throws Exception
      */
-    public function encryptKey($srcKey, $rawKey, $append=true)
+    public function encryptKey(#[\SensitiveParameter] $srcKey, #[\SensitiveParameter] $rawKey, $append=true)
     {
         if ((! $srcKey instanceof XMLSecurityKey) || (! $rawKey instanceof XMLSecurityKey)) {
             throw new Exception('Invalid Key');
@@ -1265,7 +1265,7 @@ class XMLSecEnc
      * @return string
      * @throws Exception
      */
-    public function decryptKey($encKey)
+    public function decryptKey(#[\SensitiveParameter] $encKey)
     {
         if (! $encKey->isEncrypted) {
             throw new Exception("Key is not Encrypted");
@@ -1351,7 +1351,7 @@ class XMLSecEnc
         return null;
     }
 
-    private function readOAEPParameters(DOMElement $encMethod, XMLSecurityKey $key): void
+    private function readOAEPParameters(DOMElement $encMethod, #[\SensitiveParameter] XMLSecurityKey $key): void
     {
         $digest = XMLSecurityDSig::SHA1;
         $mgf = self::XMLENC11NS.'mgf1sha1';
@@ -1422,7 +1422,7 @@ class XMLSecEnc
         $key->setOAEPParameters($digest, $mgf, $label);
     }
 
-    private function appendOAEPParameters(DOMElement $encMethod, XMLSecurityKey $key): void
+    private function appendOAEPParameters(DOMElement $encMethod, #[\SensitiveParameter] XMLSecurityKey $key): void
     {
         $params = $key->getOAEPParameters();
         if ($params === null) {
@@ -1466,7 +1466,7 @@ class XMLSecEnc
      * @return void
      * @throws Exception
      */
-    private function assertDirectEncryptionAllowed(XMLSecurityKey $objKey)
+    private function assertDirectEncryptionAllowed(#[\SensitiveParameter] XMLSecurityKey $objKey)
     {
         if ($objKey->getAlgorithm() === XMLSecurityKey::RSA_1_5 && ! $this->allowRSA15KeyTransport) {
             throw new Exception(
@@ -1500,7 +1500,7 @@ class XMLSecEnc
      * @return void
      * @throws Exception
      */
-    private function enforceAlgorithmPolicy($objKey)
+    private function enforceAlgorithmPolicy(#[\SensitiveParameter] $objKey)
     {
         if (! $objKey instanceof XMLSecurityKey) {
             return;
@@ -1555,7 +1555,7 @@ class XMLSecEnc
      * @return XMLSecurityKey
      * @throws Exception
      */
-    private static function withExpectedSessionKeySize($dataKey, XMLSecurityKey $encryptedKey, DOMNode $node, array $allowedDataAlgorithms)
+    private static function withExpectedSessionKeySize(#[\SensitiveParameter] $dataKey, #[\SensitiveParameter] XMLSecurityKey $encryptedKey, DOMNode $node, array $allowedDataAlgorithms)
     {
         if ($encryptedKey->getAlgorithm() !== XMLSecurityKey::RSA_1_5) {
             return $encryptedKey;
@@ -1633,7 +1633,7 @@ class XMLSecEnc
      * @throws Exception
      */
     public static function staticLocateKeyInfo(
-        $objBaseKey=null,
+        #[\SensitiveParameter] $objBaseKey=null,
         $node=null,
         $depth=0,
         $allowRSA15=false,
@@ -1801,7 +1801,7 @@ class XMLSecEnc
      * @param null|DOMNode $node
      * @return null|XMLSecurityKey
      */
-    public function locateKeyInfo($objBaseKey=null, $node=null)
+    public function locateKeyInfo(#[\SensitiveParameter] $objBaseKey=null, $node=null)
     {
         if (empty($node)) {
             $node = $this->rawNode;
