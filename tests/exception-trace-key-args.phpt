@@ -10,8 +10,12 @@ contains the passphrase or key bytes, and no frame has a phpseclib
 private key object or an XMLSecurityKey object as an argument: the
 methods of XMLSecurityDSig and XMLSecEnc that take a key object, such as
 sign(), signData(), verifyDocument(), encryptKey() and decryptNode(),
-show a SensitiveParameterValue in its place. Exception classes and
-messages are unchanged. XMLSecurityDSig and XMLSecEnc are run in default
+show a SensitiveParameterValue in its place. The trace arguments are
+walked recursively, so key objects and strings inside arrays are found,
+and the exception message and trace text are checked too. Failures inside
+phpseclib (a wrong passphrase, a passphrase that is not a string, data
+longer than the RSA modulus allows) are reported without phpseclib frames.
+Exception classes and messages are unchanged. XMLSecurityDSig and XMLSecEnc are run in default
 and legacy mode.
 --INI--
 zend.exception_ignore_args=0
@@ -47,13 +51,28 @@ $secrets = array(
     'symmetric key' => $symKey,
 );
 
-function collectStrings($value, array &$out) {
+/*
+ * Walk one trace argument, including strings and objects nested in arrays,
+ * and record every secret string and every key object found.
+ */
+function walkArgument($value, $where, array $secrets, array &$found, $depth = 0) {
+    if ($value instanceof \SensitiveParameterValue || $value instanceof \Closure || $depth > 8) {
+        return;
+    }
     if (is_string($value)) {
-        $out[] = $value;
+        foreach ($secrets as $label => $secret) {
+            if (strpos($value, $secret) !== false) {
+                $found[] = "$where: $label";
+            }
+        }
     } elseif (is_array($value)) {
         foreach ($value as $v) {
-            collectStrings($v, $out);
+            walkArgument($v, $where, $secrets, $found, $depth + 1);
         }
+    } elseif ($value instanceof \phpseclib3\Crypt\Common\PrivateKey) {
+        $found[] = "$where: private key object";
+    } elseif ($value instanceof XMLSecurityKey) {
+        $found[] = "$where: XMLSecurityKey object";
     }
 }
 
@@ -65,42 +84,30 @@ function findings(Throwable $e, array $secrets) {
             if ($name === 'check' || strpos($name, '{closure') !== false) {
                 continue;
             }
-            $strings = array();
             foreach ($frame['args'] ?? array() as $arg) {
-                if ($arg instanceof \phpseclib3\Crypt\Common\PrivateKey) {
-                    $found[] = "$depth#$i $name: private key object";
-                }
-                if ($arg instanceof XMLSecurityKey) {
-                    $found[] = "$depth#$i $name: XMLSecurityKey object";
-                }
-                collectStrings($arg, $strings);
-            }
-            foreach ($strings as $s) {
-                foreach ($secrets as $label => $secret) {
-                    if (strpos($s, $secret) !== false) {
-                        $found[] = "$depth#$i $name: $label";
-                    }
-                }
+                walkArgument($arg, "$depth#$i $name", $secrets, $found);
             }
         }
-        $text = $e->getTraceAsString();
+        /* The message and the text form used by an uncaught exception. */
+        $text = $e->getMessage() . "\n" . $e->getTraceAsString();
         foreach ($secrets as $label => $secret) {
             if (strpos($text, substr($secret, 0, 15)) !== false) {
-                $found[] = "$depth getTraceAsString: $label";
+                $found[] = "$depth message or trace text: $label";
             }
         }
     }
     return array_unique($found);
 }
 
-function check($label, callable $fn) {
+/* $showMessage is false for messages that come from phpseclib or PHP itself. */
+function check($label, callable $fn, $showMessage = true) {
     global $secrets;
     try {
         $fn();
         echo "$label: no exception\n";
     } catch (Throwable $e) {
         $found = findings($e, $secrets);
-        echo "$label: " . get_class($e) . ': ' . $e->getMessage() . ': '
+        echo "$label: " . get_class($e) . ': ' . ($showMessage ? $e->getMessage() : '(message not shown)') . ': '
             . ($found ? implode('; ', $found) : 'clean') . "\n";
     }
 }
@@ -196,6 +203,78 @@ check('XMLSecEnc::encryptNode(), key without data', function () {
     $enc->type = XMLSecEnc::Element;
     $enc->encryptNode(new XMLSecurityKey(XMLSecurityKey::AES256_GCM));
 });
+/* Data that does not fit a small RSA modulus fails inside phpseclib. */
+$smallPublic = \phpseclib3\Crypt\RSA::createKey(512)->getPublicKey()->toString('PKCS8');
+$sessionKey = 'session-trace-0123456789-abcdef';
+$secrets['session key'] = $sessionKey;
+check('encryptData, data longer than the RSA modulus allows', function () use ($smallPublic, $sessionKey) {
+    $k = new XMLSecurityKey(XMLSecurityKey::RSA_OAEP_MGF1P, array('type' => 'public'));
+    $k->loadKey($smallPublic);
+    $k->encryptData($sessionKey);
+});
+check('XMLSecEnc::encryptKey(), session key longer than the RSA modulus allows', function () use ($smallPublic) {
+    $doc = new DOMDocument();
+    $doc->loadXML('<root><item>value</item></root>');
+    $session = new XMLSecurityKey(XMLSecurityKey::AES256_GCM);
+    $session->key = 'session-trace-0123456789-abcdef';
+    $public = new XMLSecurityKey(XMLSecurityKey::RSA_OAEP_MGF1P, array('type' => 'public'));
+    $public->loadKey($smallPublic);
+    $enc = new XMLSecEnc();
+    $enc->setNode($doc->documentElement->firstChild);
+    $enc->type = XMLSecEnc::Element;
+    $enc->encryptKey($public, $session);
+});
+check('signData, passphrase that is an array', function () use ($rsaEnc, $wrong) {
+    $k = new XMLSecurityKey(XMLSecurityKey::RSA_SHA256, array('type' => 'private'));
+    $k->key = $rsaEnc;
+    $k->passphrase = array($wrong);
+    $k->signData('data');
+}, false);
+check('getECPublicKeyData, passphrase that is an array', function () use ($ecEnc, $wrong) {
+    $k = new XMLSecurityKey(XMLSecurityKey::ECDSA_SHA256, array('type' => 'private'));
+    $k->key = $ecEnc;
+    $k->passphrase = array($wrong);
+    $k->getECPublicKeyData();
+}, false);
+foreach (array('encrypted RSA key' => $rsaEnc, 'truncated key' => substr($rsaEnc, 0, 120) . "\n", 'private key' => $rsaPem) as $name => $pem) {
+    check("encryptData, $name as public key, passphrase set", function () use ($pem, $wrong, $sessionKey) {
+        $k = new XMLSecurityKey(XMLSecurityKey::RSA_OAEP_MGF1P, array('type' => 'public'));
+        $k->passphrase = $wrong;
+        $k->key = $pem;
+        $k->encryptData($sessionKey);
+    });
+    check("verifySignature RSA, $name as public key, passphrase set", function () use ($pem, $wrong) {
+        $k = new XMLSecurityKey(XMLSecurityKey::RSA_SHA256, array('type' => 'public'));
+        $k->passphrase = $wrong;
+        $k->key = $pem;
+        $k->verifySignature('data', str_repeat("\1", 256));
+    });
+    check("verifySignature EC, $name as public key, passphrase set", function () use ($pem, $wrong) {
+        $k = new XMLSecurityKey(XMLSecurityKey::ECDSA_SHA256, array('type' => 'public'));
+        $k->passphrase = $wrong;
+        $k->key = $pem;
+        $k->verifySignature('data', str_repeat("\1", 64));
+    });
+}
+
+/* The helper itself: nested key objects, nested strings, messages and previous exceptions. */
+function holder(array $argument) {
+    throw new Exception('failure');
+}
+function holderWithSecretMessage($message) {
+    throw new Exception($message, 0, new Exception('inner ' . $message));
+}
+$nestedKey = new XMLSecurityKey(XMLSecurityKey::AES256_CBC);
+foreach (array(
+    'nested XMLSecurityKey' => function () use ($nestedKey) { holder(array('a' => array($nestedKey))); },
+    'nested string' => function () use ($wrong) { holder(array('a' => array('b' => $wrong))); },
+    'nested phpseclib key' => function () use ($rsaPem) { holder(array(PublicKeyLoader::load($rsaPem))); },
+    'secret in message' => function () use ($wrong) { holderWithSecretMessage('failed with ' . $wrong); },
+    'sensitive argument' => function () use ($nestedKey) { (function (#[\SensitiveParameter] $k) { throw new Exception('x'); })(array($nestedKey)); },
+) as $label => $fn) {
+    check("helper: $label", $fn);
+}
+
 foreach (array(false, true) as $legacy) {
     $mode = $legacy ? 'legacy' : 'default';
     check("sign(), wrong passphrase, $mode", function () use ($rsaEnc, $wrong, $legacy) {
@@ -265,6 +344,24 @@ AES-256 loadKey, short key: Exception: Failure decrypting Data: clean
 XMLSecurityDSig::signData(), wrong passphrase: phpseclib3\Exception\NoKeyLoadedException: Unable to read key: clean
 XMLSecEnc::encryptKey(), private key as transport key: Exception: Encrypting with a private key is not supported: clean
 XMLSecEnc::encryptNode(), key without data: Exception: Key is not loaded: clean
+encryptData, data longer than the RSA modulus allows: LengthException: Message too long: clean
+XMLSecEnc::encryptKey(), session key longer than the RSA modulus allows: LengthException: Message too long: clean
+signData, passphrase that is an array: TypeError: (message not shown): clean
+getECPublicKeyData, passphrase that is an array: TypeError: (message not shown): clean
+encryptData, encrypted RSA key as public key, passphrase set: phpseclib3\Exception\NoKeyLoadedException: Unable to read key: clean
+verifySignature RSA, encrypted RSA key as public key, passphrase set: Exception: Cannot verify signature: Unable to read key: clean
+verifySignature EC, encrypted RSA key as public key, passphrase set: Exception: Cannot verify signature: Unable to read key: clean
+encryptData, truncated key as public key, passphrase set: phpseclib3\Exception\NoKeyLoadedException: Unable to read key: clean
+verifySignature RSA, truncated key as public key, passphrase set: Exception: Cannot verify signature: Unable to read key: clean
+verifySignature EC, truncated key as public key, passphrase set: Exception: Cannot verify signature: Unable to read key: clean
+encryptData, private key as public key, passphrase set: Exception: Expected an RSA public key: clean
+verifySignature RSA, private key as public key, passphrase set: Exception: Cannot verify signature: the key is not an RSA public key: clean
+verifySignature EC, private key as public key, passphrase set: Exception: Cannot verify signature: Expected an EC key: clean
+helper: nested XMLSecurityKey: Exception: failure: 0#0 holder: XMLSecurityKey object
+helper: nested string: Exception: failure: 0#0 holder: passphrase
+helper: nested phpseclib key: Exception: failure: 0#0 holder: private key object
+helper: secret in message: Exception: failed with pw-trace-1234: 0#0 holderWithSecretMessage: passphrase; 0 message or trace text: passphrase; 1#0 holderWithSecretMessage: passphrase; 1 message or trace text: passphrase
+helper: sensitive argument: Exception: x: clean
 sign(), wrong passphrase, default: phpseclib3\Exception\NoKeyLoadedException: Unable to read key: clean
 verifyDocument(), key type mismatch, default: Exception: SignatureMethod algorithm does not match the supplied key type: clean
 decrypt, wrong passphrase, default: phpseclib3\Exception\NoKeyLoadedException: Unable to read key: clean

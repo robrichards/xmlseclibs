@@ -942,7 +942,7 @@ class XMLSecurityKey
      * @throws Exception
      * @return string
      */
-    private function padISO10126($data, $blockSize)
+    private function padISO10126(#[\SensitiveParameter] $data, $blockSize)
     {
         if ($blockSize > 256) {
             throw new Exception('Block size higher than 256 not allowed');
@@ -1035,7 +1035,7 @@ class XMLSecurityKey
      * @return string
      * @throws Exception
      */
-    private function encryptSymmetric($data)
+    private function encryptSymmetric(#[\SensitiveParameter] $data)
     {
         if (! isset($this->cryptParams['ivsize'], $this->cryptParams['mode'])) {
             throw new Exception('Unknown symmetric cipher parameters');
@@ -1270,10 +1270,15 @@ class XMLSecurityKey
                 if (! $public instanceof RSAPublicKey) {
                     throw new Exception('Expected an RSA public key');
                 }
-                return self::requireString(
-                    $public->encrypt($data),
-                    'Failure encrypting Data (phpseclib)'
-                );
+                try {
+                    $encrypted = $public->encrypt($data);
+                } catch (\LengthException $e) {
+                    /* Raised by phpseclib when $data does not fit the modulus. A new
+                     * exception keeps phpseclib's frames, which record $data, out of
+                     * the trace. */
+                    throw new \LengthException($e->getMessage());
+                }
+                return self::requireString($encrypted, 'Failure encrypting Data (phpseclib)');
             case 'private':
                 throw new Exception('Encrypting with a private key is not supported');
             default:
@@ -1334,9 +1339,10 @@ class XMLSecurityKey
      * Load $this->key, with $this->passphrase when one is set.
      *
      * A key that cannot be read is reported with a new NoKeyLoadedException
-     * raised here, with the same message. The phpseclib call frames are not
-     * carried over: their recorded arguments (zend.exception_ignore_args=0)
-     * include the passphrase.
+     * raised here, with the same message, and a passphrase of the wrong type
+     * with a new TypeError with the same message. The phpseclib call frames
+     * are not carried over: their recorded arguments
+     * (zend.exception_ignore_args=0) include the passphrase.
      *
      * @return AsymmetricKey
      * @throws NoKeyLoadedException
@@ -1350,6 +1356,11 @@ class XMLSecurityKey
             return PublicKeyLoader::load($this->key);
         } catch (NoKeyLoadedException $e) {
             throw new NoKeyLoadedException($e->getMessage());
+        } catch (\TypeError $e) {
+            /* A passphrase that is not a string (it is a public property) fails
+             * inside phpseclib with a TypeError, whose frames record both
+             * arguments. Same class and message, no phpseclib frames. */
+            throw new \TypeError($e->getMessage());
         }
     }
 

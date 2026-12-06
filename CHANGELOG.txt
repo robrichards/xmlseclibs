@@ -291,24 +291,24 @@ Bug Fixes:
   upgrade verifiers before signers.
 - Mark key and passphrase parameters as sensitive. With
   zend.exception_ignore_args=0, PHP records the arguments of each call in
-  an exception trace. The parameters that take key bytes, a phpseclib key
-  object or an XMLSecurityKey object now carry #[\SensitiveParameter], so
-  traces show a SensitiveParameterValue in their place. This covers
-  XMLSecurityKey::loadKey() and encryptData(); the key parameters of
-  XMLSecurityDSig (sign(), signData(), verify(), verifyDocument(),
-  appendKey(), addECKeyValue()) and XMLSecEnc (encryptNode(),
-  encryptReferences(), decryptNode(), encryptKey(), decryptKey(),
-  locateKeyInfo(), staticLocateKeyInfo()); and the private methods that
-  take them. A private key that cannot be read, for example with a wrong
-  passphrase, in signData(), decryptData() and getECPublicKeyData() is
-  reported with a NoKeyLoadedException raised by XMLSecurityKey, with the
-  same class and message as before, instead of the one raised by
-  phpseclib, whose trace records the passphrase. The new exception has no
-  previous exception. Signatures and behavior are otherwise unchanged. A
-  subclass that overrides one of these methods keeps its own trace
-  arguments unless it adds the attribute. Properties of an XMLSecurityKey
-  that a caller dumps itself with print_r(), var_dump() or var_export()
-  are not affected.
+  an exception trace. The parameters that take key bytes, session key bytes,
+  a phpseclib key object or an XMLSecurityKey object now carry
+  #[\SensitiveParameter], so traces show a SensitiveParameterValue in their
+  place. This covers XMLSecurityKey::loadKey() and encryptData(); the key
+  parameters of XMLSecurityDSig (sign(), signData(), verify(),
+  verifyDocument(), appendKey(), addECKeyValue()) and XMLSecEnc
+  (encryptNode(), encryptReferences(), decryptNode(), encryptKey(),
+  decryptKey(), locateKeyInfo(), staticLocateKeyInfo()); and the private
+  methods that take them.
+  A private key that cannot be read, for example with a wrong passphrase,
+  in signData(), decryptData() and getECPublicKeyData() is now reported by
+  XMLSecurityKey with the same NoKeyLoadedException class and message as
+  before, without a previous exception. The same applies to the TypeError
+  raised for a passphrase that is not a string, and to the LengthException
+  raised by encryptData() when the data does not fit the RSA modulus.
+  Signatures and behavior are otherwise unchanged. A subclass that overrides
+  one of these methods keeps its own trace arguments unless it adds the
+  attribute.
 
 BREAKING CHANGES:
 - An EncryptedKey requires a key transport algorithm (RSA-1.5, RSA-OAEP,
