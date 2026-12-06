@@ -1,0 +1,34 @@
+<?xml version="1.0"?>
+<!--
+  Test suite for PHP without ext-openssl (see run-alpine.sh and the
+  no-openssl job in .github/workflows/ci.yml). It runs every test in tests/
+  except the ones below, which need ext-openssl for reasons outside
+  xmlseclibs.
+-->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://schema.phpunit.de/9.6/phpunit.xsd">
+	<testsuites>
+		<testsuite name="no-openssl">
+			<directory suffix=".phpt">..</directory>
+			<!-- Fetches a certificate over https, which needs ext-openssl. -->
+			<exclude>../cert-url-fetch-request.phpt</exclude>
+			<!-- The test creates its keys with openssl_pkey_new(). -->
+			<exclude>../encrypt-signed-roundtrip.phpt</exclude>
+			<!-- The test code calls phpseclib's RSA encrypt() or decrypt()
+			     directly, which needs ext-openssl with phpseclib 3.0.58 and 3.0.59. -->
+			<exclude>../decrypt-rsa15-direct-3.1.5-fixture.phpt</exclude>
+			<exclude>../decrypt-rsa15-direct-send-only.phpt</exclude>
+			<exclude>../enc-default-key-algorithms.phpt</exclude>
+			<exclude>../oaep-keysize.phpt</exclude>
+			<exclude>../oaep-parameters-interop.phpt</exclude>
+			<!-- These decrypt AES-GCM data with a wrong authentication tag.
+			     Without ext-openssl, phpseclib 3.0.59 calls decrypt() again on
+			     a tag mismatch until memory runs out, instead of throwing. -->
+			<exclude>../decrypt-failure-uniform.phpt</exclude>
+			<exclude>../decrypt-node-uniform-failure.phpt</exclude>
+			<exclude>../decrypt-rsa15-encryptedkey-data-size.phpt</exclude>
+			<exclude>../decrypt-rsa15-encryptedkey-length.phpt</exclude>
+			<exclude>../decrypt-rsa15-encryptedkey-size-lookup.phpt</exclude>
+			<exclude>../decrypt-rsa15-rfc3218.phpt</exclude>
+		</testsuite>
+	</testsuites>
+</phpunit>

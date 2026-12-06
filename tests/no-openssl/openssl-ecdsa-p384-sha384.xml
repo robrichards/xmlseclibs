@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<Root xmlns="urn:test"><Item>signed with OpenSSL</Item><ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
+  <ds:SignedInfo><ds:CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>
+    <ds:SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha384"/>
+  <ds:Reference URI=""><ds:Transforms><ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/></ds:Transforms><ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/><ds:DigestValue>DbddNOkjuvLnE1g6GiUFQ73Ax9ddbBRtOABcw0RYWfI=</ds:DigestValue></ds:Reference></ds:SignedInfo><ds:SignatureValue>J+xe5LCS33f2GUj7R7ShNxRSoPNUnc56mBgV8TxCTqQlcaGub8HXoPMyWFvQhFyzxcsXW3mh67NmemOpZaDUiZkf5HYJtVVjC6nOpXJSaIp0MD3UqafPB5kAXajp0Utc</ds:SignatureValue>
+</ds:Signature></Root>

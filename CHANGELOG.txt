@@ -2,6 +2,22 @@ xmlseclibs.php
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 XX, Dec 2026, 5.0.0 (unreleased)
 Bug Fixes:
+- ECDSA signing and verification and RSA key transport (RSA-OAEP,
+  RSA-OAEP-MGF1P and RSA-1.5 encryption and decryption) work without
+  ext-openssl. phpseclib 3.0.58 and 3.0.59 call OpenSSL functions for these
+  operations without checking that they exist. ECDSA signing and
+  verification, RSA-1.5 encryption and, on PHP 8.5, RSA-OAEP encryption
+  ended in an Error. RSA-1.5 decryption returned random bytes instead of
+  the session key, and RSA-OAEP decryption on PHP 8.5 failed with "Failure
+  decrypting Data".
+  When a function or constant the operation needs is missing and no
+  phpseclib engine is forced, XMLSecurityKey runs the operation on
+  phpseclib's PHP engine and then restores automatic engine selection. An
+  engine forced with EC::forceEngine() or RSA::forceEngine() is used as
+  configured. With ext-openssl, nothing changes. OpenSSL remains optional.
+  This can be removed once the minimum phpseclib version checks for these
+  functions and constants itself (see
+  XMLSecurityKey::runWithEngineFallback()).
 - add509Cert() with the subjectName or issuerSerial option writes every
   attribute of the certificate's subject and issuer names again. Since 4.0 the
   second and later attributes of a multi-valued RDN (for example

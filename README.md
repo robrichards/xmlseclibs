@@ -16,7 +16,7 @@ See [SECURITY.md](SECURITY.md) for supported versions and reporting instructions
 
 # Requirements
 
-xmlseclibs requires PHP version 8.3 or greater and phpseclib 3.0.58 or later. OpenSSL is optional (phpseclib is used for crypto).
+xmlseclibs requires PHP version 8.3 or greater and phpseclib 3.0.58 or later. OpenSSL is optional (phpseclib is used for crypto). Without ext-openssl, phpseclib runs RSA, ECDSA and AES in PHP code, which is slower; installing ext-gmp speeds up RSA and ECDSA.
 
 ## Security notes
 

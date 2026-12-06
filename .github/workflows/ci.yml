@@ -65,3 +65,41 @@ jobs:
         env:
           CONSUMER_PREFER_LOWEST: '1'
         run: bash tests/consumer/run.sh
+
+  no-openssl:
+    name: PHP ${{ matrix.php-versions }} Tests without ext-openssl (${{ matrix.dependency-versions }} dependencies)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { php-versions: '8.3', alpine-php: '83', dependency-versions: 'highest' }
+          - { php-versions: '8.4', alpine-php: '84', dependency-versions: 'highest' }
+          - { php-versions: '8.5', alpine-php: '85', dependency-versions: 'highest' }
+          - { php-versions: '8.3', alpine-php: '83', dependency-versions: 'lowest' }
+
+    steps:
+      # Composer runs on the runner. The tests run in an Alpine container,
+      # whose PHP packages do not include ext-openssl.
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php-versions }}
+
+      - uses: actions/checkout@v5
+
+      - name: Install Composer packages
+        uses: ramsey/composer-install@v4
+        with:
+          dependency-versions: ${{ matrix.dependency-versions }}
+
+      - name: Show installed phpseclib version
+        run: composer show phpseclib/phpseclib | head -n 4
+
+      - name: Download PHPUnit
+        run: curl -fsSL -o "$RUNNER_TEMP/phpunit.phar" https://phar.phpunit.de/phpunit-9.6.phar
+
+      - name: Run tests with PHP without ext-openssl
+        run: >-
+          docker run --rm
+          -v "$PWD:/app" -v "$RUNNER_TEMP/phpunit.phar:/phpunit.phar:ro" -w /app
+          alpine:3.23 sh tests/no-openssl/run-alpine.sh ${{ matrix.alpine-php }} /phpunit.phar

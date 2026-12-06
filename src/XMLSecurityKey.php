@@ -1248,6 +1248,91 @@ class XMLSecurityKey
     }
 
     /**
+     * Run a phpseclib EC or RSA operation, temporarily on phpseclib's PHP
+     * engine when the OpenSSL functions or constants that operation needs
+     * are not available.
+     *
+     * phpseclib 3.0.58 and 3.0.59 call OpenSSL for ECDSA signing and
+     * verification and for RSA encryption and decryption without checking
+     * that the needed functions and constants exist, unless an engine is
+     * forced. Without ext-openssl those operations end in an Error.
+     *
+     * The PHP engine is forced only when no engine is configured
+     * ($class::getForcedEngine() returns null) and the operation's OpenSSL
+     * capability is missing. Automatic selection (forceEngine(null)) is
+     * restored in a finally block, so phpseclib's engine setting is the same
+     * after the call, whether the operation returns or throws. An engine the
+     * application forced, including 'OpenSSL' when it is not available, is
+     * left as it is. EC and RSA keep separate engine settings. A nested call
+     * finds 'PHP' already forced and leaves it to the outer call to restore.
+     *
+     * This can be removed, together with canUseOpenSslForECDSA() and
+     * canUseOpenSslForRSATransport(), once the minimum phpseclib version in
+     * composer.json, and every later version it allows:
+     *  - checks that openssl_get_md_methods() and openssl_sign() or
+     *    openssl_verify() exist before calling them in EC\PrivateKey::sign()
+     *    and EC\PublicKey::verify() when no engine is forced, and
+     *  - checks that openssl_public_encrypt() or openssl_private_decrypt()
+     *    and the OPENSSL_* constants they use exist before using them in
+     *    RSA::handleOpenSSL() when no engine is forced,
+     * and tests/no-openssl-engine-fallback.phpt passes in the no-openssl CI
+     * job without it.
+     *
+     * @param class-string<EC>|class-string<RSA> $class EC::class or RSA::class
+     * @param bool $openSslAvailable Whether the operation can use OpenSSL
+     * @param callable $operation The phpseclib operation
+     * @return mixed The operation's return value
+     */
+    private static function runWithEngineFallback(string $class, bool $openSslAvailable, callable $operation)
+    {
+        if ($openSslAvailable || $class::getForcedEngine() !== null) {
+            return $operation();
+        }
+        $class::forceEngine('PHP');
+        try {
+            return $operation();
+        } finally {
+            $class::forceEngine(null);
+        }
+    }
+
+    /**
+     * Whether phpseclib can use OpenSSL for ECDSA signing ('openssl_sign')
+     * or verification ('openssl_verify').
+     *
+     * phpseclib calls openssl_get_md_methods() and then the sign or verify
+     * function.
+     */
+    private static function canUseOpenSslForECDSA(string $function): bool
+    {
+        return function_exists('openssl_get_md_methods') && function_exists($function);
+    }
+
+    /**
+     * Whether phpseclib can use OpenSSL for RSA encryption
+     * ('openssl_public_encrypt') or decryption ('openssl_private_decrypt')
+     * with this key's padding.
+     *
+     * PKCS#1 v1.5 also reads OPENSSL_VERSION_NUMBER and OPENSSL_PKCS1_PADDING;
+     * OAEP reads OPENSSL_PKCS1_OAEP_PADDING.
+     */
+    private function canUseOpenSslForRSATransport(string $function): bool
+    {
+        if (! function_exists($function)) {
+            return false;
+        }
+        switch ($this->cryptParams['padding'] ?? null) {
+            case RSA::ENCRYPTION_PKCS1:
+                return defined('OPENSSL_VERSION_NUMBER') && defined('OPENSSL_PKCS1_PADDING');
+            case RSA::ENCRYPTION_OAEP:
+                return defined('OPENSSL_PKCS1_OAEP_PADDING');
+            default:
+                return defined('OPENSSL_VERSION_NUMBER') && defined('OPENSSL_NO_PADDING')
+                    && defined('OPENSSL_PKCS1_PADDING') && defined('OPENSSL_PKCS1_OAEP_PADDING');
+        }
+    }
+
+    /**
      * Encrypts the given data (string) using phpseclib.
      *
      * @param string $data
@@ -1271,7 +1356,13 @@ class XMLSecurityKey
                     throw new Exception('Expected an RSA public key');
                 }
                 try {
-                    $encrypted = $public->encrypt($data);
+                    $encrypted = self::runWithEngineFallback(
+                        RSA::class,
+                        $this->canUseOpenSslForRSATransport('openssl_public_encrypt'),
+                        static function () use ($public, $data) {
+                            return $public->encrypt($data);
+                        }
+                    );
                 } catch (\LengthException $e) {
                     /* Raised by phpseclib when $data does not fit the modulus. A new
                      * exception keeps phpseclib's frames, which record $data, out of
@@ -1306,7 +1397,13 @@ class XMLSecurityKey
     {
         $decrypted = false;
         try {
-            $decrypted = $private->decrypt($data);
+            $decrypted = self::runWithEngineFallback(
+                RSA::class,
+                $this->canUseOpenSslForRSATransport('openssl_private_decrypt'),
+                static function () use ($private, $data) {
+                    return $private->decrypt($data);
+                }
+            );
         } catch (\Throwable $e) {
             $decrypted = false;
         }
@@ -1528,14 +1625,22 @@ class XMLSecurityKey
                     if (! $private instanceof ECPrivateKey) {
                         throw new Exception('Expected an EC private key');
                     }
+                    $signature = self::runWithEngineFallback(
+                        EC::class,
+                        self::canUseOpenSslForECDSA('openssl_sign'),
+                        static function () use ($private, $data) {
+                            return $private->sign($data);
+                        }
+                    );
                 } else {
                     $private = $this->configureRSAKey($private);
                     if (! $private instanceof RSAPrivateKey) {
                         throw new Exception('Expected an RSA private key');
                     }
+                    $signature = $private->sign($data);
                 }
                 return self::requireString(
-                    $private->sign($data),
+                    $signature,
                     'Failure Signing Data'
                 );
             case (self::HMAC_SHA1):
@@ -1609,7 +1714,17 @@ class XMLSecurityKey
                     throw new Exception('Cannot verify signature: the key is not an RSA public key');
                 }
                 try {
-                    $result = $public->verify($data, $signature);
+                    if ($public instanceof ECPublicKey) {
+                        $result = self::runWithEngineFallback(
+                            EC::class,
+                            self::canUseOpenSslForECDSA('openssl_verify'),
+                            static function () use ($public, $data, $signature) {
+                                return $public->verify($data, $signature);
+                            }
+                        );
+                    } else {
+                        $result = $public->verify($data, $signature);
+                    }
                 } catch (Exception $e) {
                     throw new Exception('Cannot verify signature: ' . $e->getMessage(), 0, $e);
                 }

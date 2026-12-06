@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<Root xmlns="urn:test"><xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#" xmlns:dsig="http://www.w3.org/2000/09/xmldsig#" Type="http://www.w3.org/2001/04/xmlenc#Element"><xenc:EncryptionMethod Algorithm="http://www.w3.org/2009/xmlenc11#aes256-gcm"/><dsig:KeyInfo xmlns:dsig="http://www.w3.org/2000/09/xmldsig#"><xenc:EncryptedKey><xenc:EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#rsa-1_5"/><xenc:CipherData><xenc:CipherValue>T2sw1srKburrrp7QpxSU3NfuKzpM6Dh91BtpZd8PcQ9bSfg2BCvxQH3NVDaT3ndYnIVwbxPtoEtqZppkENBxA/7RiEPvR5K9eFv0K4hy/cO0ve9M9QVE11pWIKdqrK+6MYBVYw5QYy9uiAiGApCYcVuaR+TmIUFcecPSSI3ik82EZIyTj1bc+CkWJG7XDEU26Rx/p/sfriQGtDJXIu84yEXXIPQ4wOApN92fBAGbVQ9C2cX+aZx23xE7Yhg39s5B5YPgDSH5ATQwqK5j6iSJj8dXwhxVJ7gRwXUG5Uq9aaa3f9vLmi8vkfuX8K84bKXf7vq2MZSqr0z52JzHCsS2sA==</xenc:CipherValue></xenc:CipherData></xenc:EncryptedKey></dsig:KeyInfo>
+   <xenc:CipherData>
+      <xenc:CipherValue>O5fUt/Y0XqgMh3/aN7vXnHPHg657VcsC0ijeB/Tli8BZnBGLkL56W4ieNynHhpfyRVwddsEn7smGRCYlleEETsG4enrlStwfExz0ny6H5CTSXU2V</xenc:CipherValue>
+   </xenc:CipherData>
+</xenc:EncryptedData></Root>
