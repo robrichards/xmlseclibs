@@ -289,6 +289,19 @@ Bug Fixes:
   earlier version rejects a new signature over a document with that
   pattern. In a mixed-version rollout where documents use that pattern,
   upgrade verifiers before signers.
+- Mark key and passphrase parameters as sensitive. With
+  zend.exception_ignore_args=0, PHP records the arguments of each call in
+  an exception trace. XMLSecurityKey::loadKey() and encryptData(), and the
+  private methods that take key bytes or phpseclib key objects, now mark
+  those parameters #[\SensitiveParameter], so traces show a
+  SensitiveParameterValue in their place. A private key that cannot be
+  read, for example with a wrong passphrase, in signData(), decryptData()
+  and getECPublicKeyData() is reported with a NoKeyLoadedException raised
+  by XMLSecurityKey, with the same class and message as before, instead of
+  the one raised by phpseclib, whose trace records the passphrase. The new
+  exception has no previous exception. XMLSecurityKey objects are still
+  recorded as objects: dumping a trace with print_r(), var_dump() or
+  var_export() shows their public key and passphrase properties.
 
 BREAKING CHANGES:
 - An EncryptedKey requires a key transport algorithm (RSA-1.5, RSA-OAEP,

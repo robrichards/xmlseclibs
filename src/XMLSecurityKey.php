@@ -654,7 +654,7 @@ class XMLSecurityKey
      * @param bool $isCert
      * @throws Exception
      */
-    public function loadKey($key, $isFile=false, $isCert = false): void
+    public function loadKey(#[\SensitiveParameter] $key, $isFile=false, $isCert = false): void
     {
         if ($isFile) {
             $fileContents = file_get_contents($key);
@@ -760,7 +760,7 @@ class XMLSecurityKey
      * @param string $key
      * @return bool
      */
-    private static function isAsymmetricKeyMaterial($key)
+    private static function isAsymmetricKeyMaterial(#[\SensitiveParameter] $key)
     {
         if ($key === '') {
             return false;
@@ -829,7 +829,7 @@ class XMLSecurityKey
      * @param string $key
      * @return bool
      */
-    private static function parsesAsPublicKeyOrCertificate($key)
+    private static function parsesAsPublicKeyOrCertificate(#[\SensitiveParameter] $key)
     {
         try {
             PublicKeyLoader::load($key);
@@ -866,7 +866,7 @@ class XMLSecurityKey
      * @param string $key
      * @return bool
      */
-    private static function parsesAsAsn1KeyContainer($key)
+    private static function parsesAsAsn1KeyContainer(#[\SensitiveParameter] $key)
     {
         try {
             $ber = ASN1::extractBER($key);
@@ -896,7 +896,7 @@ class XMLSecurityKey
      * @param string $key
      * @return bool
      */
-    private static function isTraditionalEncryptedPem($key)
+    private static function isTraditionalEncryptedPem(#[\SensitiveParameter] $key)
     {
         return preg_match('/(?:^|\R)Proc-Type:[ \t]*4,ENCRYPTED\b/i', $key) === 1
             && preg_match('/(?:^|\R)DEK-Info:[ \t]*\S+/i', $key) === 1;
@@ -908,7 +908,7 @@ class XMLSecurityKey
      * @param string $key
      * @return bool
      */
-    private static function isOpenSshPrivateKey($key)
+    private static function isOpenSshPrivateKey(#[\SensitiveParameter] $key)
     {
         $magic = "openssh-key-v1\0";
         if (strpos($key, $magic) !== false) {
@@ -929,7 +929,7 @@ class XMLSecurityKey
      * @param string $key
      * @return bool
      */
-    private static function isPuttyKey($key)
+    private static function isPuttyKey(#[\SensitiveParameter] $key)
     {
         return strncmp(ltrim($key), 'PuTTY-User-Key-File-', 20) === 0;
     }
@@ -1137,7 +1137,7 @@ class XMLSecurityKey
      *
      * @throws Exception
      */
-    private function configureRSAKey(AsymmetricKey $key): RSA
+    private function configureRSAKey(#[\SensitiveParameter] AsymmetricKey $key): RSA
     {
         if (! $key instanceof RSA) {
             throw new Exception('Expected an RSA key');
@@ -1227,7 +1227,7 @@ class XMLSecurityKey
      *
      * @throws Exception
      */
-    private function configureECKey(AsymmetricKey $key): EC
+    private function configureECKey(#[\SensitiveParameter] AsymmetricKey $key): EC
     {
         if (! $key instanceof EC) {
             throw new Exception('Expected an EC key');
@@ -1254,7 +1254,7 @@ class XMLSecurityKey
      * @return string|null
      * @throws Exception
      */
-    public function encryptData($data)
+    public function encryptData(#[\SensitiveParameter] $data)
     {
         if (($this->cryptParams['library'] ?? null) !== 'phpseclib') {
             return null;
@@ -1297,7 +1297,7 @@ class XMLSecurityKey
      *
      * @throws Exception
      */
-    private function decryptPrivateRsa(RSAPrivateKey $private, string $data): string
+    private function decryptPrivateRsa(#[\SensitiveParameter] RSAPrivateKey $private, string $data): string
     {
         $decrypted = false;
         try {
@@ -1328,6 +1328,29 @@ class XMLSecurityKey
     private static function isPlausibleSessionKeyLength(int $len): bool
     {
         return $len === 16 || $len === 24 || $len === 32;
+    }
+
+    /**
+     * Load $this->key, with $this->passphrase when one is set.
+     *
+     * A key that cannot be read is reported with a new NoKeyLoadedException
+     * raised here, with the same message. The phpseclib call frames are not
+     * carried over: their recorded arguments (zend.exception_ignore_args=0)
+     * include the passphrase.
+     *
+     * @return AsymmetricKey
+     * @throws NoKeyLoadedException
+     */
+    private function loadAsymmetricKey()
+    {
+        try {
+            if ($this->passphrase !== '') {
+                return PublicKeyLoader::load($this->key, $this->passphrase);
+            }
+            return PublicKeyLoader::load($this->key);
+        } catch (NoKeyLoadedException $e) {
+            throw new NoKeyLoadedException($e->getMessage());
+        }
     }
 
     /**
@@ -1364,11 +1387,7 @@ class XMLSecurityKey
             case 'public':
                 throw new Exception('Decrypting with a public key is not supported');
             case 'private':
-                if ($this->passphrase !== '') {
-                    $private = PublicKeyLoader::load($this->key, $this->passphrase);
-                } else {
-                    $private = PublicKeyLoader::load($this->key);
-                }
+                $private = $this->loadAsymmetricKey();
                 $private = $this->configureRSAKey($private);
                 if (! $private instanceof RSAPrivateKey) {
                     throw new Exception('Expected an RSA private key');
@@ -1492,11 +1511,7 @@ class XMLSecurityKey
         }
         switch ($this->cryptParams['library'] ?? null) {
             case 'phpseclib':
-                if ($this->passphrase !== '') {
-                    $private = PublicKeyLoader::load($this->key, $this->passphrase);
-                } else {
-                    $private = PublicKeyLoader::load($this->key);
-                }
+                $private = $this->loadAsymmetricKey();
                 if ($this->isECDSA()) {
                     $private = $this->configureECKey($private);
                     if (! $private instanceof ECPrivateKey) {
@@ -1739,11 +1754,7 @@ class XMLSecurityKey
         if (! is_string($this->key)) {
             throw new Exception('Key is not loaded');
         }
-        if ($this->passphrase !== '') {
-            $key = PublicKeyLoader::load($this->key, $this->passphrase);
-        } else {
-            $key = PublicKeyLoader::load($this->key);
-        }
+        $key = $this->loadAsymmetricKey();
         if ($key instanceof ECPrivateKey) {
             $key = $key->getPublicKey();
         }
