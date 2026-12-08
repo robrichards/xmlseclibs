@@ -357,6 +357,7 @@ BREAKING CHANGES:
   XMLSecEnc::SUPPORTED_KEY_ALGORITHMS.
 - Requires PHP 8.3 or later
 - Requires phpseclib 3.0.58 or later (4.0.2 required 3.0.57 or later).
+- Requires ext-openssl again (it was optional in 4.0.x).
 - Parsing an RSA-OAEP EncryptionMethod now rejects unknown or
   wrongly-namespaced child elements, duplicate parameters, and
   malformed content. 4.0.x ignored these children. An xenc:KeySize

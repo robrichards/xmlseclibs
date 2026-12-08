@@ -18,9 +18,7 @@
     "php": ">= 8.3",
     "ext-dom": "*",
     "ext-libxml": "*",
+    "ext-openssl": "*",
     "phpseclib/phpseclib": "^3.0.58"
-  },
-  "suggest": {
-    "ext-openssl": "Improves phpseclib performance when available"
   }
 }
