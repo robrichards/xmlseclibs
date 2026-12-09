@@ -1,0 +1,55 @@
+name: SLH-DSA runtime feasibility
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  runtime:
+    name: PHP ${{ matrix.php }} / OpenSSL 3.5+
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.3', '8.4', '8.5', '8.6']
+    container:
+      image: php:${{ matrix.php }}-cli-trixie
+    steps:
+      - name: Install OpenSSL CLI and checkout dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends openssl git ca-certificates
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Report runtime
+        run: |
+          php -v
+          php --ri openssl
+          openssl version
+      - name: Run all 12 parameter sets (no skips)
+        run: php tests/slh-dsa-runtime.php
+      - name: Confirm ordinary provider can load the fixture
+        run: php tests/slh-dsa-capability.php available
+      - name: Confirm restricted provider fails to load the same fixture
+        run: |
+          OPENSSL_CONF="$PWD/tests/slh-dsa-provider-restricted.cnf" php tests/slh-dsa-capability.php restricted-provider
+
+  old-runtime:
+    name: PHP 8.3 / OpenSSL before 3.5
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    container:
+      image: php:8.3-cli-bookworm
+    steps:
+      - name: Install checkout dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Confirm SLH-DSA is unavailable but RSA still works
+        run: php tests/slh-dsa-capability.php old-runtime
