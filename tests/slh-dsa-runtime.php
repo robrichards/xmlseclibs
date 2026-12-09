@@ -2,7 +2,8 @@
 /**
  * Runtime feasibility probe, not a production implementation.
  * Run: php tests/slh-dsa-runtime.php
- * Requires ext-openssl and an OpenSSL 3.5+ CLI (OPENSSL_BIN overrides).
+ * Requires ext-openssl linked to OpenSSL 3.5+ and an OpenSSL 3.5+ CLI.
+ * OPENSSL_BIN overrides the CLI executable.
  * Generates disposable keys in a private temporary directory.
  */
 declare(strict_types=1);
@@ -110,12 +111,21 @@ function exercise(string $name, int $oid, int $keyBytes, int $sigBytes, string $
         check(openssl_sign($data, $other, $key, 0) && strlen($other) === $sigBytes
             && openssl_verify($data, $other, $public, 0) === 1, 'DER/encrypted private-key signing');
     }
+    // PHP's four-argument API must use an empty FIPS 205 context.
+    // Prove a valid signature with a non-empty context cannot verify
+    // through that API; the CLI must verify the very same signature.
+    $contextOptions = ['-pkeyopt', 'context-string:xmlseclibs-context'];
+    cli(array_merge(['pkeyutl', '-sign', '-inkey', 'private.pem', '-rawin', '-in', 'message', '-out', 'context.sig'], $contextOptions), $dir);
+    $contextSig = file_get_contents($dir . '/context.sig');
+    check(strlen($contextSig) === $sigBytes, 'Context signature size');
+    cli(array_merge(['pkeyutl', '-verify', '-pubin', '-inkey', 'public.pem', '-rawin', '-in', 'message', '-sigfile', 'context.sig'], $contextOptions), $dir);
+    check(openssl_verify($data, $contextSig, $public, 0) === 0, 'Non-empty context must not verify with empty context');
     $details = openssl_pkey_get_details($public);
     printf("PASS %s: %d-byte signature, PHP key type %s\n", $name, $sigBytes, $details['type'] ?? 'not exposed');
 }
 
 if (PHP_SAPI !== 'cli' || !extension_loaded('openssl')) {
-    fwrite(STDERR, "Requires PHP CLI with ext-openssl\n");
+    echo "Requires PHP CLI with ext-openssl\n";
     exit(1);
 }
 $dir = sys_get_temp_dir() . '/xmlseclibs-slh-dsa-' . bin2hex(random_bytes(12));
@@ -131,7 +141,13 @@ try {
     phpinfo(INFO_MODULES);
     $info = ob_get_clean();
     check(preg_match('/^OpenSSL Library Version => (.+)$/m', $info, $match) === 1, 'Cannot determine linked OpenSSL runtime');
-    printf("PHP OpenSSL library: %s\nCLI: %s", $match[1], cli(['version'], $dir));
+    printf("PHP OpenSSL library: %s\n", $match[1]);
+    check(preg_match('/^OpenSSL (\d+\.\d+\.\d+)/', $match[1], $runtime) === 1
+        && version_compare($runtime[1], '3.5.0', '>='), 'PHP must be linked to OpenSSL 3.5+');
+    $cliVersion = cli(['version'], $dir);
+    printf("CLI: %s", $cliVersion);
+    check(preg_match('/^OpenSSL (\d+\.\d+\.\d+)/', $cliVersion, $version) === 1
+        && version_compare($version[1], '3.5.0', '>='), 'CLI must be OpenSSL 3.5+');
     $variants = ['128s' => [32, 7856], '128f' => [32, 17088], '192s' => [48, 16224], '192f' => [48, 35664], '256s' => [64, 29792], '256f' => [64, 49856]];
     $oid = 20;
     foreach (['SHA2', 'SHAKE'] as $family) {
