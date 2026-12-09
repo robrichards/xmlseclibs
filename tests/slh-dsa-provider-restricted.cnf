@@ -1,0 +1,17 @@
+# Test-only configuration: use in a separate PHP process.
+# The default provider is loaded, but algorithm fetches are intentionally
+# restricted to a nonexistent provider. Never use this in production.
+openssl_conf = openssl_init
+
+[openssl_init]
+providers = provider_sect
+alg_section = algorithm_sect
+
+[provider_sect]
+default = default_sect
+
+[default_sect]
+activate = 1
+
+[algorithm_sect]
+default_properties = provider=unavailable
