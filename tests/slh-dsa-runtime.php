@@ -3,6 +3,8 @@
  * Runtime feasibility probe, not a production implementation.
  * Run: php tests/slh-dsa-runtime.php
  * Requires ext-openssl linked to OpenSSL 3.5+ and an OpenSSL 3.5+ CLI.
+ * PHP 8.4+ must sign and verify all 12 variants. PHP 8.3 must load the
+ * keys but reject pure signing and verification (algorithm 0).
  * OPENSSL_BIN overrides the CLI executable.
  * Generates disposable keys in a private temporary directory.
  */
@@ -47,6 +49,28 @@ function publicDer(OpenSSLAsymmetricKey $key): string
     return der('PUBLIC KEY', $details['key']);
 }
 
+/**
+ * PHP 8.3 rejects algorithm 0 before attempting a cryptographic operation.
+ * Check the specific warning and error result, not just a failed signature.
+ */
+function expectUnsupportedDigest(callable $operation, string $step): void
+{
+    $warnings = [];
+    set_error_handler(static function (int $severity, string $message) use (&$warnings): bool {
+        $warnings[] = [$severity, $message];
+        return true;
+    }, E_WARNING);
+    try {
+        $result = $operation();
+    } finally {
+        restore_error_handler();
+    }
+    check($result === false || $result === -1, $step . ': expected an API error');
+    check(count($warnings) === 1 && $warnings[0][0] === E_WARNING
+        && str_contains($warnings[0][1], 'Unknown digest algorithm'), $step . ': expected Unknown digest algorithm warning');
+    while (openssl_error_string() !== false) {}
+}
+
 function exercise(string $name, int $oid, int $keyBytes, int $sigBytes, string $dir): void
 {
     $pass = 'xmlseclibs-disposable-test-only';
@@ -89,6 +113,28 @@ function exercise(string $name, int $oid, int $keyBytes, int $sigBytes, string $
         check($certPublic !== false && publicDer($certPublic) === $spki, 'X.509 public key extraction');
         $export = '';
         check(openssl_x509_export($cert, $export) && der('CERTIFICATE', $export) === $certDer, 'X.509 DER preservation');
+    }
+
+    // Key loading alone is not proof that PHP exposes the pure signing API.
+    // PHP 8.3 uses the older digest-based API and rejects algorithm 0.
+    // Generate and independently verify a valid CLI signature so that the
+    // negative PHP verification test cannot pass merely because it is invalid.
+    if (PHP_VERSION_ID < 80400) {
+        cli(['pkeyutl', '-sign', '-inkey', 'private.pem', '-rawin', '-in', 'message', '-out', 'cli.sig'], $dir);
+        $cliSig = file_get_contents($dir . '/cli.sig');
+        check(strlen($cliSig) === $sigBytes, 'CLI signature size');
+        cli(['pkeyutl', '-verify', '-pubin', '-inkey', 'public.pem', '-rawin', '-in', 'message', '-sigfile', 'cli.sig'], $dir);
+        foreach ([$private, $privateDer, $encrypted] as $key) {
+            expectUnsupportedDigest(static function () use ($data, $key) {
+                $signature = '';
+                return openssl_sign($data, $signature, $key, 0);
+            }, 'PHP 8.3 pure signing');
+        }
+        foreach ([$public, $publicDer, $certPublic] as $key) {
+            expectUnsupportedDigest(static fn () => openssl_verify($data, $cliSig, $key, 0), 'PHP 8.3 pure verification');
+        }
+        printf("PASS %s: key loading/export and CLI signing work; PHP 8.3 rejects pure signing/verification as expected\n", $name);
+        return;
     }
 
     $signature = '';
@@ -136,7 +182,9 @@ if (!mkdir($dir, 0700)) {
 $failed = 0;
 $passed = 0;
 try {
+    check(PHP_VERSION_ID >= 80300, 'Requires PHP 8.3+');
     printf("PHP %s; OpenSSL headers: %s\n", PHP_VERSION, OPENSSL_VERSION_TEXT);
+    printf("Mode: %s\n", PHP_VERSION_ID < 80400 ? 'PHP 8.3 negative signing/verification capability' : 'Full SLH-DSA signing/verification');
     ob_start();
     phpinfo(INFO_MODULES);
     $info = ob_get_clean();
@@ -170,5 +218,5 @@ try {
     rmdir($dir);
     umask($oldUmask);
 }
-printf("%d passed; %d failed (12 required)\n", $passed, $failed);
+printf("%d passed; %d failed (12 required; %s)\n", $passed, $failed, PHP_VERSION_ID < 80400 ? 'negative capability' : 'full support');
 exit($passed === 12 && $failed === 0 ? 0 : 1);
