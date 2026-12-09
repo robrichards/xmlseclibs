@@ -1,6 +1,6 @@
 xmlseclibs.php
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
-XX, Dec 2026, 5.0.0 (unreleased)
+09, Dec 2026, 5.0.0
 Bug Fixes:
 - add509Cert() with the subjectName or issuerSerial option writes every
   attribute of the certificate's subject and issuer names again. Since 4.0 the
