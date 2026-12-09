@@ -1,0 +1,158 @@
+<?php
+/**
+ * Runtime feasibility probe, not a production implementation.
+ * Run: php tests/slh-dsa-runtime.php
+ * Requires ext-openssl and an OpenSSL 3.5+ CLI (OPENSSL_BIN overrides).
+ * Generates disposable keys in a private temporary directory.
+ */
+declare(strict_types=1);
+
+function check(bool $ok, string $step): void
+{
+    if (!$ok) {
+        throw new RuntimeException($step);
+    }
+}
+
+function cli(array $args, string $dir): string
+{
+    $command = array_merge([getenv('OPENSSL_BIN') ?: 'openssl'], $args);
+    $process = proc_open($command, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, $dir);
+    check(is_resource($process), 'Cannot launch OpenSSL CLI');
+    fclose($pipes[0]);
+    $output = stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    check(proc_close($process) === 0, 'OpenSSL CLI failed: ' . $args[0] . ': ' . $output);
+    return $output;
+}
+
+function pem(string $label, string $der): string
+{
+    return "-----BEGIN $label-----\n" . chunk_split(base64_encode($der), 64, "\n") . "-----END $label-----\n";
+}
+
+function der(string $label, string $pem): string
+{
+    $body = str_replace(["-----BEGIN $label-----", "-----END $label-----", "\r", "\n"], '', $pem);
+    $bytes = base64_decode($body, true);
+    check($bytes !== false && $bytes !== '', 'Invalid PEM export: ' . $label);
+    return $bytes;
+}
+
+function publicDer(OpenSSLAsymmetricKey $key): string
+{
+    $details = openssl_pkey_get_details($key);
+    check(is_array($details) && isset($details['key']), 'Public-key export failed');
+    return der('PUBLIC KEY', $details['key']);
+}
+
+function exercise(string $name, int $oid, int $keyBytes, int $sigBytes, string $dir): void
+{
+    $pass = 'xmlseclibs-disposable-test-only';
+    $data = "<SignedInfo>runtime probe</SignedInfo>\x00\xff";
+    file_put_contents($dir . '/message', $data);
+    cli(['genpkey', '-algorithm', $name, '-out', 'private.pem'], $dir);
+    cli(['pkey', '-in', 'private.pem', '-pubout', '-out', 'public.pem'], $dir);
+    cli(['pkey', '-in', 'private.pem', '-pubout', '-outform', 'DER', '-out', 'public.der'], $dir);
+    cli(['pkcs8', '-topk8', '-nocrypt', '-in', 'private.pem', '-outform', 'DER', '-out', 'private.der'], $dir);
+    cli(['pkcs8', '-topk8', '-in', 'private.pem', '-v2', 'aes-256-cbc', '-passout', 'pass:' . $pass, '-out', 'encrypted.pem'], $dir);
+    cli(['req', '-new', '-x509', '-key', 'private.pem', '-subj', '/CN=SLH-DSA runtime probe', '-days', '1', '-out', 'cert.pem'], $dir);
+    cli(['x509', '-in', 'cert.pem', '-outform', 'DER', '-out', 'cert.der'], $dir);
+
+    $private = openssl_pkey_get_private(file_get_contents($dir . '/private.pem'));
+    $public = openssl_pkey_get_public(file_get_contents($dir . '/public.pem'));
+    check($private !== false && $public !== false, 'PEM key loading');
+    $spki = file_get_contents($dir . '/public.der');
+    // Fixed-format fixture assertion, not a general ASN.1 parser: OID,
+    // absent parameters, BIT STRING with zero unused bits and exact length.
+    $prefix = "\x30" . chr(16 + $keyBytes) . hex2bin('300b06096086480165030403') . chr($oid)
+        . "\x03" . chr(1 + $keyBytes) . "\x00";
+    check(strlen($spki) === strlen($prefix) + $keyBytes && str_starts_with($spki, $prefix), 'SPKI OID/parameters/key length');
+    check(publicDer($private) === $spki && publicDer($public) === $spki, 'Exact SPKI export from both keys');
+
+    $privateDer = openssl_pkey_get_private(pem('PRIVATE KEY', file_get_contents($dir . '/private.der')));
+    $publicDer = openssl_pkey_get_public(pem('PUBLIC KEY', $spki));
+    $encrypted = openssl_pkey_get_private(file_get_contents($dir . '/encrypted.pem'), $pass);
+    check($privateDer !== false && $publicDer !== false && $encrypted !== false, 'DER normalization/encrypted PKCS#8 loading');
+    foreach ([$privateDer, $publicDer, $encrypted] as $key) {
+        check(publicDer($key) === $spki, 'Normalized or encrypted key export');
+    }
+    check(@openssl_pkey_get_private(file_get_contents($dir . '/encrypted.pem'), 'wrong') === false, 'Wrong passphrase must fail');
+    while (openssl_error_string() !== false) {}
+
+    $certDer = file_get_contents($dir . '/cert.der');
+    foreach ([file_get_contents($dir . '/cert.pem'), pem('CERTIFICATE', $certDer)] as $certPem) {
+        $cert = openssl_x509_read($certPem);
+        check($cert !== false, 'X.509 loading');
+        $certPublic = openssl_pkey_get_public($cert);
+        check($certPublic !== false && publicDer($certPublic) === $spki, 'X.509 public key extraction');
+        $export = '';
+        check(openssl_x509_export($cert, $export) && der('CERTIFICATE', $export) === $certDer, 'X.509 DER preservation');
+    }
+
+    $signature = '';
+    check(openssl_sign($data, $signature, $private, 0), 'PHP pure signing (algorithm 0)');
+    check(strlen($signature) === $sigBytes, 'Exact signature size');
+    foreach ([$public, $publicDer, $certPublic] as $key) {
+        check(openssl_verify($data, $signature, $key, 0) === 1, 'PHP verification');
+    }
+    check(openssl_verify($data . '!', $signature, $public, 0) === 0, 'Modified message must fail');
+    $changed = $signature;
+    $changed[0] = chr(ord($changed[0]) ^ 1);
+    check(openssl_verify($data, $changed, $public, 0) === 0, 'Modified signature must fail');
+    file_put_contents($dir . '/php.sig', $signature);
+    cli(['pkeyutl', '-verify', '-pubin', '-inkey', 'public.pem', '-rawin', '-in', 'message', '-sigfile', 'php.sig'], $dir);
+    cli(['pkeyutl', '-sign', '-inkey', 'private.pem', '-rawin', '-in', 'message', '-out', 'cli.sig'], $dir);
+    $cliSig = file_get_contents($dir . '/cli.sig');
+    check(strlen($cliSig) === $sigBytes && openssl_verify($data, $cliSig, $public, 0) === 1, 'CLI-to-PHP interoperability');
+    foreach ([$privateDer, $encrypted] as $key) {
+        $other = '';
+        check(openssl_sign($data, $other, $key, 0) && strlen($other) === $sigBytes
+            && openssl_verify($data, $other, $public, 0) === 1, 'DER/encrypted private-key signing');
+    }
+    $details = openssl_pkey_get_details($public);
+    printf("PASS %s: %d-byte signature, PHP key type %s\n", $name, $sigBytes, $details['type'] ?? 'not exposed');
+}
+
+if (PHP_SAPI !== 'cli' || !extension_loaded('openssl')) {
+    fwrite(STDERR, "Requires PHP CLI with ext-openssl\n");
+    exit(1);
+}
+$dir = sys_get_temp_dir() . '/xmlseclibs-slh-dsa-' . bin2hex(random_bytes(12));
+$oldUmask = umask(0077);
+if (!mkdir($dir, 0700)) {
+    throw new RuntimeException('Cannot create private fixture directory');
+}
+$failed = 0;
+$passed = 0;
+try {
+    printf("PHP %s; OpenSSL headers: %s\n", PHP_VERSION, OPENSSL_VERSION_TEXT);
+    ob_start();
+    phpinfo(INFO_MODULES);
+    $info = ob_get_clean();
+    check(preg_match('/^OpenSSL Library Version => (.+)$/m', $info, $match) === 1, 'Cannot determine linked OpenSSL runtime');
+    printf("PHP OpenSSL library: %s\nCLI: %s", $match[1], cli(['version'], $dir));
+    $variants = ['128s' => [32, 7856], '128f' => [32, 17088], '192s' => [48, 16224], '192f' => [48, 35664], '256s' => [64, 29792], '256f' => [64, 49856]];
+    $oid = 20;
+    foreach (['SHA2', 'SHAKE'] as $family) {
+        foreach ($variants as $variant => [$keyBytes, $sigBytes]) {
+            $name = 'SLH-DSA-' . $family . '-' . $variant;
+            try {
+                exercise($name, $oid, $keyBytes, $sigBytes, $dir);
+                $passed++;
+            } catch (Throwable $e) {
+                fwrite(STDERR, "FAIL $name: " . $e->getMessage() . "\n");
+                $failed++;
+            }
+            $oid++;
+        }
+    }
+} finally {
+    foreach (glob($dir . '/*') as $file) {
+        unlink($file);
+    }
+    rmdir($dir);
+    umask($oldUmask);
+}
+printf("%d passed; %d failed (12 required)\n", $passed, $failed);
+exit($passed === 12 && $failed === 0 ? 0 : 1);
