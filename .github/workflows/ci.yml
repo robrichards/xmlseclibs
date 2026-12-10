@@ -83,7 +83,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php: ['8.3', '8.4']
+        php: ['8.3', '8.4', '8.5', '8.6']
     container:
       image: php:${{ matrix.php }}-cli-bookworm
     steps:
@@ -100,6 +100,13 @@ jobs:
           php --ri openssl
           openssl version
           php --ri openssl | grep -E '^OpenSSL Library Version => OpenSSL 3\.0\.[0-9]+([[:space:]]|$)'
+      - name: Ensure mbstring is available for PHPUnit
+        run: |
+          if ! php -r 'exit(extension_loaded("mbstring") ? 0 : 1);'; then
+            apt-get install -y --no-install-recommends libonig-dev
+            docker-php-ext-install mbstring
+          fi
+          php --ri mbstring
       - name: Install Composer and PHPUnit
         run: |
           curl --fail --silent --show-error --location https://getcomposer.org/installer -o /tmp/composer-setup.php
