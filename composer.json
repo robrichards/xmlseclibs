@@ -19,6 +19,6 @@
     "ext-dom": "*",
     "ext-libxml": "*",
     "ext-openssl": "*",
-    "phpseclib/phpseclib": "^3.0.58"
+    "phpseclib/phpseclib": "^3.0.59"
   }
 }
