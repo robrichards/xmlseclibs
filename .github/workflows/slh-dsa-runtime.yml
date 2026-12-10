@@ -1,13 +1,16 @@
 name: SLH-DSA runtime feasibility
 
-on: [push, pull_request]
+on:
+  push:
+    branches: [master, feature/slh-dsa]
+  pull_request:
 
 permissions:
   contents: read
 
 jobs:
   runtime:
-    name: PHP ${{ matrix.php }} / OpenSSL 3.5+
+    name: PHP ${{ matrix.php }} / OpenSSL 3.5+ (${{ matrix.php == '8.3' && 'expected unsupported' || 'expected supported' }})
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
