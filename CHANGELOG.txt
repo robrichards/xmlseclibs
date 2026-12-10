@@ -1,5 +1,9 @@
 xmlseclibs.php
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
+Unreleased, 5.0.1
+Requirements:
+- Requires phpseclib 3.x (3.0.59 or later; 5.0.0 required 3.0.58 or later).
+|||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 09, Dec 2026, 5.0.0
 Bug Fixes:
 - add509Cert() with the subjectName or issuerSerial option writes every

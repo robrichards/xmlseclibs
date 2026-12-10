@@ -16,7 +16,7 @@ See [SECURITY.md](SECURITY.md) for supported versions and reporting instructions
 
 # Requirements
 
-xmlseclibs requires PHP 8.3 or later, phpseclib 3.x (3.0.58 or later), and the DOM, libxml and OpenSSL extensions (phpseclib is used for crypto).
+xmlseclibs requires PHP 8.3 or later, phpseclib 3.x (3.0.59 or later), and the DOM, libxml and OpenSSL extensions (phpseclib is used for crypto).
 
 ## Security notes
 
@@ -39,7 +39,7 @@ xmlseclibs requires PHP 8.3 or later, phpseclib 3.x (3.0.58 or later), and the D
 
 ## Upgrading from 4.0.x to 5.0
 
-This release requires PHP 8.3 or later (4.0.x required PHP 8.0 or later) and phpseclib 3.x (3.0.58 or later; 4.0.2 required 3.0.57 or later).
+This release requires PHP 8.3 or later (4.0.x required PHP 8.0 or later) and phpseclib 3.x (3.0.59 or later as of 5.0.1; 5.0.0 required 3.0.58 or later; 4.0.2 required 3.0.57 or later).
 `ext-openssl` is required again (it was optional in 4.0.x).
 
 Upgrading from 3.1.x? Also read [Upgrading from 3.1.x to 5.0: stored documents and keys](#upgrading-from-31x-to-50-stored-documents-and-keys).
