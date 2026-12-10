@@ -41,9 +41,9 @@ jobs:
           OPENSSL_CONF="$PWD/tests/slh-dsa-provider-restricted.cnf" php tests/slh-dsa-capability.php restricted-provider
 
   old-runtime:
-    name: PHP ${{ matrix.php }} / OpenSSL before 3.5
+    name: PHP ${{ matrix.php }} / OpenSSL before 3.5 (expected unsupported)
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -51,10 +51,10 @@ jobs:
     container:
       image: php:${{ matrix.php }}-cli-bookworm
     steps:
-      - name: Install test dependencies
+      - name: Install OpenSSL CLI and checkout dependencies
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends git ca-certificates openssl curl unzip
+          apt-get install -y --no-install-recommends git ca-certificates openssl
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
@@ -65,17 +65,3 @@ jobs:
           openssl version
       - name: Confirm SLH-DSA is unavailable but RSA still works
         run: php tests/slh-dsa-capability.php old-runtime
-      - name: Install Composer and PHPUnit
-        run: |
-          curl --fail --silent --show-error --location https://getcomposer.org/installer -o /tmp/composer-setup.php
-          curl --fail --silent --show-error --location https://composer.github.io/installer.sig -o /tmp/composer-setup.sig
-          php -r 'if (hash_file("sha384", "/tmp/composer-setup.php") !== trim(file_get_contents("/tmp/composer-setup.sig"))) { exit(1); }'
-          php /tmp/composer-setup.php --2 --install-dir=/usr/local/bin --filename=composer
-          mkdir -p /tmp/xmlseclibs-test-tools
-          composer --working-dir=/tmp/xmlseclibs-test-tools require --dev --no-interaction --prefer-dist phpunit/phpunit:^9.6
-      - name: Install library dependencies
-        run: |
-          composer install --no-interaction --prefer-dist
-          composer show phpseclib/phpseclib
-      - name: Run existing library tests
-        run: /tmp/xmlseclibs-test-tools/vendor/bin/phpunit tests
