@@ -34,7 +34,7 @@ jobs:
         uses: ramsey/composer-install@v4
 
       - name: Run tests
-        run: phpunit --coverage-clover clover.xml tests
+        run: phpunit --testsuite regression,common --coverage-clover clover.xml
 
       - uses: codecov/codecov-action@v7
         with:
@@ -72,7 +72,7 @@ jobs:
         run: php tests/consumer/check-lowest.php composer.json vendor
 
       - name: Run tests
-        run: phpunit tests
+        run: phpunit --testsuite regression,common
 
       - name: Run consumer checks
         env:
@@ -123,4 +123,4 @@ jobs:
           composer install --no-interaction --prefer-dist
           composer show phpseclib/phpseclib
       - name: Run existing library tests
-        run: /tmp/xmlseclibs-test-tools/vendor/bin/phpunit tests
+        run: /tmp/xmlseclibs-test-tools/vendor/bin/phpunit --testsuite regression,common

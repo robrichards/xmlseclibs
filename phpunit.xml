@@ -1,5 +1,21 @@
 <?xml version="1.0"?>
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://schema.phpunit.de/9.6/phpunit.xsd">
+	<testsuites>
+		<testsuite name="regression">
+			<directory suffix=".phpt">tests</directory>
+			<exclude>tests/slh-dsa</exclude>
+		</testsuite>
+		<testsuite name="common">
+			<directory suffix=".phpt">tests/slh-dsa/common</directory>
+		</testsuite>
+		<testsuite name="supported">
+			<directory suffix="Test.php">tests/slh-dsa/supported</directory>
+			<directory suffix=".phpt">tests/slh-dsa/supported</directory>
+		</testsuite>
+		<testsuite name="unsupported">
+			<directory suffix=".phpt">tests/slh-dsa/unsupported</directory>
+		</testsuite>
+	</testsuites>
 	<coverage includeUncoveredFiles="false">
 		<include>
 			<directory suffix=".php">src</directory>

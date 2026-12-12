@@ -71,6 +71,9 @@ if (!class_exists('RobRichards\\XMLSecLibs\\Internal\\KeyTransportAlgorithms', f
 if (!class_exists('RobRichards\\XMLSecLibs\\Internal\\SLHDSAAlgorithms', false)) {
     require_once $xmlseclibs_srcdir . '/Internal/SLHDSAAlgorithms.php';
 }
+if (!class_exists('RobRichards\\XMLSecLibs\\Internal\\SLHDSA', false)) {
+    require_once $xmlseclibs_srcdir . '/Internal/SLHDSA.php';
+}
 require_once $xmlseclibs_srcdir . '/XMLSecurityKey.php';
 require_once $xmlseclibs_srcdir . '/XMLSecurityDSig.php';
 require_once $xmlseclibs_srcdir . '/XMLSecEnc.php';
