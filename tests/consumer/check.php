@@ -7,6 +7,8 @@
  */
 
 use phpseclib3\Crypt\RSA;
+use RobRichards\XMLSecLibs\Internal\KeyTransportAlgorithms;
+use RobRichards\XMLSecLibs\Internal\SLHDSAAlgorithms;
 use RobRichards\XMLSecLibs\XMLSecEnc;
 use RobRichards\XMLSecLibs\XMLSecurityDSig;
 use RobRichards\XMLSecLibs\XMLSecurityKey;
@@ -26,6 +28,7 @@ switch ($mode) {
     case 'direct-after-autoload':
         require __DIR__ . '/vendor/autoload.php';
         class_exists(XMLSecurityDSig::class);
+        class_exists(SLHDSAAlgorithms::class);
         require $package;
         break;
     case 'direct-phpseclib-only':
@@ -48,7 +51,7 @@ switch ($mode) {
             }
         });
         require $vendor . '/phpseclib/phpseclib/phpseclib/bootstrap.php';
-        if (class_exists('RobRichards\\XMLSecLibs\\Internal\\KeyTransportAlgorithms')) {
+        if (class_exists(KeyTransportAlgorithms::class) || class_exists(SLHDSAAlgorithms::class)) {
             fwrite(STDERR, "setup error: xmlseclibs is already resolvable\n");
             exit(2);
         }
@@ -58,6 +61,13 @@ switch ($mode) {
         fwrite(STDERR, "unknown mode: $mode\n");
         exit(2);
 }
+
+if (!class_exists(SLHDSAAlgorithms::class, $mode === 'autoload')) {
+    throw new RuntimeException('SLH-DSA registry was not loaded');
+}
+$spki = base64_decode('MDAwCwYJYIZIAWUDBAMUAyEA2Ze/s2Px2q+1/KUHXv6a8f9QSYOVWYm2LCQxjWrG+No=', true);
+$uri = 'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-sha2-128s';
+SLHDSAAlgorithms::assertMatches($spki, $uri);
 
 $alg = $legacy ? XMLSecurityKey::RSA_SHA1 : XMLSecurityKey::RSA_SHA256;
 $digest = $legacy ? XMLSecurityDSig::SHA1 : XMLSecurityDSig::SHA256;
@@ -135,7 +145,7 @@ $dec->decryptNode($dataKey, true);
 $transportOk = $encDoc->documentElement->textContent === 'payload';
 
 printf(
-    "%s %s alg=%s verify=%d references=%s modified_content_rejected=%s key_transport=%s\n",
+    "%s %s alg=%s verify=%d references=%s modified_content_rejected=%s key_transport=%s registry=ok\n",
     $mode,
     $legacy ? 'legacy' : 'default',
     $legacy ? 'rsa-sha1' : 'rsa-sha256',

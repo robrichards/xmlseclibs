@@ -62,11 +62,14 @@ if (!class_exists('phpseclib3\\Crypt\\RSA')) {
     unset($xmlseclibs_autoload, $xmlseclibs_candidate);
 }
 $xmlseclibs_srcdir = dirname(__FILE__) . '/src/';
-// The internal helper is loaded here too, so the package works from a plain
+// Internal helpers are loaded here too, so the package works from a plain
 // copy of this directory when the application's autoloader has no mapping for
 // the RobRichards\XMLSecLibs namespace.
 if (!class_exists('RobRichards\\XMLSecLibs\\Internal\\KeyTransportAlgorithms', false)) {
     require_once $xmlseclibs_srcdir . '/Internal/KeyTransportAlgorithms.php';
+}
+if (!class_exists('RobRichards\\XMLSecLibs\\Internal\\SLHDSAAlgorithms', false)) {
+    require_once $xmlseclibs_srcdir . '/Internal/SLHDSAAlgorithms.php';
 }
 require_once $xmlseclibs_srcdir . '/XMLSecurityKey.php';
 require_once $xmlseclibs_srcdir . '/XMLSecurityDSig.php';
