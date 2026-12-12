@@ -86,8 +86,10 @@ final class SLHDSAKeyTest extends TestCase
                     self::assertStringContainsString('check the key, passphrase and OpenSSL runtime', $failure->getMessage());
                     foreach ([self::WRONG_PASSPHRASE, $material] as $secret) {
                         self::assertStringNotContainsString($secret, (string) $failure);
-                        self::assertStringNotContainsString($secret, var_export($failure->getTrace(), true));
                     }
+                    $frames = array_column($failure->getTrace(), 'args', 'function');
+                    self::assertInstanceOf(SensitiveParameterValue::class, $frames['loadPrivateKey'][1]);
+                    self::assertInstanceOf(SensitiveParameterValue::class, $frames['loadPrivateKey'][2]);
                 }
                 self::expectFailure(DomainException::class,
                     static fn () => SLHDSA::loadPrivateKey(self::URI_PREFIX . "$otherFamily-$variant", $material, $passphrase));
