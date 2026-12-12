@@ -1,5 +1,5 @@
 --TEST--
-SLH-DSA signing sanitizes simulated native errors and checks the returned length
+SLH-DSA handles simulated native signing and verification results
 --INI--
 zend.exception_ignore_args=0
 --FILE--
@@ -18,8 +18,33 @@ namespace RobRichards\XMLSecLibs\Internal {
             case 'short':
                 $signature = 'short';
                 return true;
+            case 'long':
+                $signature = str_repeat("\0", 7857);
+                return true;
         }
         return \openssl_sign($data, $signature, $key, $digest);
+    }
+
+    function openssl_verify($data, $signature, $key, $digest)
+    {
+        ++$GLOBALS['verifyCalls'];
+        if ($digest !== 0) {
+            throw new \LogicException('Unexpected verification algorithm.');
+        }
+        if ($GLOBALS['verifyMode'] === 'warning') {
+            fopen('php://slh-dsa-test-warning/' . $data, 'rb');
+            return false;
+        }
+        return match ($GLOBALS['verifyMode']) {
+            'native' => \openssl_verify($data, $signature, $key, $digest),
+            'invalid' => 0,
+            'negative' => -1,
+            'unexpected-int' => 2,
+            'unexpected-string' => '1',
+            'unexpected-bool' => true,
+            'false' => false,
+            'exception' => throw new \RuntimeException($data . $signature),
+        };
     }
 }
 
@@ -27,6 +52,7 @@ namespace {
     use RobRichards\XMLSecLibs\Internal\SLHDSA;
 
     require dirname(__DIR__, 3) . '/vendor/autoload.php';
+    require dirname(__DIR__) . '/assert-sanitized.php';
     if (getenv('SLH_DSA_EXPECT') !== 'supported' || PHP_VERSION_ID < 80400) {
         throw new RuntimeException('Expected SLH-DSA support.');
     }
@@ -35,47 +61,97 @@ namespace {
         [['pipe', 'r'], ['pipe', 'w'], ['redirect', 1]],
         $pipes
     );
+    if (!is_resource($process)) {
+        throw new RuntimeException('Could not start disposable key generation.');
+    }
     fclose($pipes[0]);
     $pem = stream_get_contents($pipes[1]);
     fclose($pipes[1]);
     if (proc_close($process) !== 0) {
         throw new RuntimeException('Disposable key generation failed.');
     }
-    $key = SLHDSA::loadPrivateKey('http://www.w3.org/2026/08/xmldsig-more#slh-dsa-sha2-128s', $pem);
+    $uri = 'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-sha2-128s';
+    $private = SLHDSA::loadPrivateKey($uri, $pem);
+    $public = SLHDSA::loadPublicKey($uri, openssl_pkey_get_details(openssl_pkey_get_private($pem))['key']);
     $message = 'disposable-message-for-trace-check';
+    $verifyMode = 'native';
+    $verifyCalls = 0;
     $warnings = [];
     $callerHandler = static function (int $severity, string $warning) use (&$warnings): bool {
         $warnings[] = $warning;
         return true;
     };
+    function expectProcessingError(
+        #[\SensitiveParameter] callable $call,
+        #[\SensitiveParameter] array $sensitive,
+        string $method,
+        array $redactedPositions
+    ): void {
+        try {
+            $call();
+        } catch (RuntimeException $failure) {
+            $operation = $method === 'sign' ? 'signing' : 'verification';
+            if ($failure->getMessage() !== "SLH-DSA $operation failed.") {
+                throw new LogicException('Unexpected processing exception.');
+            }
+            assertSlhDsaSanitized($failure, $sensitive, $method, $redactedPositions);
+            return;
+        }
+        throw new LogicException('Expected processing failure.');
+    }
+
     set_error_handler($callerHandler, E_WARNING);
     try {
-        foreach (['warning', 'exception', 'short'] as $signMode) {
-            try {
-                $key->sign($message);
-                throw new LogicException('Expected signing failure.');
-            } catch (RuntimeException $failure) {
-                if ($failure->getMessage() !== 'SLH-DSA signing failed.' || $failure->getPrevious() !== null
-                    || str_contains((string) $failure, $message)
-                    || str_contains(var_export($failure->getTrace(), true), $message)) {
-                    throw new LogicException('Unexpected signing exception or trace.');
-                }
-            }
+        foreach (['warning', 'exception', 'short', 'long'] as $signMode) {
+            expectProcessingError(static fn () => $private->sign($message), [$message], 'sign', [0]);
             $currentHandler = set_error_handler($callerHandler, E_WARNING);
             restore_error_handler();
             if ($currentHandler !== $callerHandler) {
                 throw new LogicException('Caller warning handler was changed.');
             }
         }
+        if ($verifyCalls !== 0) {
+            throw new LogicException('Verification reached after an unsuccessful signing result.');
+        }
         $signMode = 'native';
-        if (strlen($key->sign($message)) !== 7856 || $warnings !== []) {
-            throw new LogicException('Signing reuse or warning check failed.');
+        $signature = $private->sign($message);
+        if (strlen($signature) !== 7856 || $verifyCalls !== 1) {
+            throw new LogicException('Expected successful signing with consistency check.');
+        }
+
+        $verifyMode = 'invalid';
+        expectProcessingError(static fn () => $private->sign($message), [$message], 'sign', [0]);
+        if ($verifyCalls !== 2) {
+            throw new LogicException('Expected signing consistency verification.');
+        }
+
+        $verifyMode = 'exception';
+        if ($public->verify($message, substr($signature, 1)) !== 0
+            || $public->verify($message, $signature . "\0") !== 0 || $verifyCalls !== 2) {
+            throw new LogicException('Verification reached with an unexpected signature length.');
+        }
+        foreach (['negative', 'unexpected-int', 'unexpected-string', 'unexpected-bool', 'false', 'warning', 'exception'] as $verifyMode) {
+            expectProcessingError(static fn () => $public->verify($message, $signature),
+                [$message, $signature], 'verify', [0, 1]);
+            $currentHandler = set_error_handler($callerHandler, E_WARNING);
+            restore_error_handler();
+            if ($currentHandler !== $callerHandler) {
+                throw new LogicException('Caller warning handler was changed.');
+            }
+        }
+        $verifyMode = 'invalid';
+        if ($public->verify($message, $signature) !== 0) {
+            throw new LogicException('Expected integer zero for a native mismatch.');
+        }
+        $verifyMode = 'native';
+        if ($public->verify($message, $signature) !== 1 || $warnings !== []) {
+            throw new LogicException('Verification reuse or warning check failed.');
         }
     } finally {
         restore_error_handler();
     }
-    echo "Simulated signing errors sanitized; native signing still works\n";
+    echo "Simulated signing and verification results handled; native operations still work\n";
 }
 ?>
 --EXPECT--
-Simulated signing errors sanitized; native signing still works
+Simulated signing and verification results handled; native operations still work

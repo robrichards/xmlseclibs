@@ -50,6 +50,7 @@ if [[ "$SLH_DSA_EXPECT" == old-runtime ]]; then
 fi
 
 # The native probe exercises PHP/CLI interoperability independently of the handler.
+bash tests/slh-dsa/make-capability-keys.sh "$SLH_DSA_FIXTURES"
 php tests/slh-dsa-runtime.php
 php tests/slh-dsa-capability.php available
 OPENSSL_CONF="$PWD/tests/slh-dsa-provider-restricted.cnf" php tests/slh-dsa-capability.php restricted-provider
@@ -59,6 +60,16 @@ if [[ "$SLH_DSA_EXPECT" == php83 ]]; then
   exit
 fi
 
+php -r '
+  require "vendor/autoload.php";
+  $uri = "http://www.w3.org/2026/08/xmldsig-more#slh-dsa-sha2-128s";
+  foreach (["private.pem", "private.der", "encrypted.pem", "encrypted.der"] as $file) {
+      $key = file_get_contents(getenv("SLH_DSA_FIXTURES") . "/" . $file);
+      $passphrase = str_starts_with($file, "encrypted") ? "xmlseclibs-capability-fixture" : "";
+      RobRichards\XMLSecLibs\Internal\SLHDSA::loadPrivateKey($uri, $key, $passphrase);
+  }
+  echo "Ordinary-provider handler private key controls passed\n";
+'
 OPENSSL_CONF="$PWD/tests/slh-dsa-provider-restricted.cnf" SLH_DSA_EXPECT=restricted-provider \
   "$phpunit" --testsuite unsupported --fail-on-skipped
 

@@ -48,9 +48,23 @@ jobs:
           EXPECTED_PHP: ${{ matrix.php }}
           SLH_DSA_COVERAGE: ${{ matrix.coverage && '1' || '0' }}
         run: |
+          fixtures=$(mktemp -d)
+          trap 'rm -rf "$fixtures"' EXIT
+          if [[ "$SLH_DSA_EXPECT" == old-runtime ]]; then
+            docker pull php:8.4-cli-trixie
+            generator=$(docker image inspect --format '{{index .RepoDigests 0}}' php:8.4-cli-trixie)
+            printf '\nPrivate fixture generator `%s`\n' "$generator" >> "$GITHUB_STEP_SUMMARY"
+            docker run --rm --mount "type=bind,source=$PWD,target=/source,readonly" \
+              --mount "type=bind,source=$fixtures,target=/fixtures" "$generator" bash -ec '
+                apt-get update
+                apt-get install -y --no-install-recommends openssl
+                bash /source/tests/slh-dsa/make-capability-keys.sh /fixtures
+              ' |& tee slh-dsa-runtime.log
+          fi
           docker run --rm --mount "type=bind,source=$PWD,target=$PWD" --workdir "$PWD" \
+            --mount "type=bind,source=$fixtures,target=/fixtures" --env SLH_DSA_FIXTURES=/fixtures \
             --env SLH_DSA_EXPECT --env EXPECTED_PHP --env SLH_DSA_COVERAGE \
-            "$IMAGE" bash tests/slh-dsa/run-runtime-job.sh |& tee slh-dsa-runtime.log
+            "$IMAGE" bash tests/slh-dsa/run-runtime-job.sh |& tee -a slh-dsa-runtime.log
       - name: Preserve runtime and test evidence
         if: always()
         uses: actions/upload-artifact@v4
