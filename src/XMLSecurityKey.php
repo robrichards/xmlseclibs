@@ -697,7 +697,7 @@ class XMLSecurityKey
                 return $this->verifyOpenSSL($data, $signature);
             case (self::HMAC_SHA1):
                 $expectedSignature = hash_hmac("sha1", $data, $this->key, true);
-                return strcmp($signature, $expectedSignature) == 0;
+                return hash_equals($expectedSignature, $signature) ? 1 : 0;
         }
     }
 
