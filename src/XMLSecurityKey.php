@@ -64,6 +64,15 @@ class XMLSecurityKey
     const HMAC_SHA1 = 'http://www.w3.org/2000/09/xmldsig#hmac-sha1';
     const AUTHTAG_LENGTH = 16;
 
+    /**
+     * Generic decryption failure message.
+     *
+     * All decryption failures (bad padding, wrong key, cipher error, failed
+     * RSA unwrap) must surface the same message so callers cannot build a
+     * padding / ciphertext-validity oracle from distinguishable errors.
+     */
+    const DECRYPTION_FAILURE = 'Failure decrypting Data';
+
     /** @var array */
     private $cryptParams = array();
 
@@ -421,11 +430,26 @@ class XMLSecurityKey
      *
      * @param string $data
      * @return string
+     * @throws \Exception
      */
     private function unpadISO10126($data)
     {
-        $padChr = substr($data, -1);
-        $padLen = ord($padChr);
+        $len = strlen($data);
+        if ($len === 0) {
+            /*
+             * Use a single, generic error for every decryption failure. Do not
+             * reveal whether the padding (as opposed to the ciphertext) was the
+             * cause: distinguishable padding errors turn unauthenticated CBC
+             * decryption into a padding oracle (plaintext recovery).
+             */
+            throw new Exception(self::DECRYPTION_FAILURE);
+        }
+        $padLen = ord($data[$len - 1]);
+        $blockSize = $this->cryptParams['blocksize'] !== null ? $this->cryptParams['blocksize'] : 16;
+        if ($padLen < 1 || $padLen > $blockSize || $padLen > $len) {
+            throw new Exception(self::DECRYPTION_FAILURE);
+        }
+
         return substr($data, 0, -$padLen);
     }
 
@@ -449,7 +473,7 @@ class XMLSecurityKey
             $data = $this->padISO10126($data, $this->cryptParams['blocksize']);
             $encrypted = openssl_encrypt($data, $this->cryptParams['cipher'], $this->key, OPENSSL_RAW_DATA | OPENSSL_ZERO_PADDING, $this->iv);
         }
-        
+
         if (false === $encrypted) {
             throw new Exception('Failure encrypting Data (openssl symmetric) - ' . openssl_error_string());
         }
@@ -476,14 +500,14 @@ class XMLSecurityKey
             $offset = 0 - self::AUTHTAG_LENGTH;
             $authTag = substr($data, $offset);
             if (strlen($authTag) !== self::AUTHTAG_LENGTH) {
-                throw new Exception('Authentication tag length is invalid');
+                throw new Exception(self::DECRYPTION_FAILURE);
             }
             $data = substr($data, 0, $offset);
             $decrypted = openssl_decrypt($data, $this->cryptParams['cipher'], $this->key, OPENSSL_RAW_DATA, $this->iv, $authTag);
         } else {
             $decrypted = openssl_decrypt($data, $this->cryptParams['cipher'], $this->key, OPENSSL_RAW_DATA | OPENSSL_ZERO_PADDING, $this->iv);
         }
-        
+
         if (false === $decrypted) {
             throw new Exception('Failure decrypting Data (openssl symmetric) - ' . openssl_error_string());
         }
