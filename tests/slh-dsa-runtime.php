@@ -10,6 +10,10 @@
  */
 declare(strict_types=1);
 
+use RobRichards\XMLSecLibs\Internal\SLHDSAAlgorithms;
+
+require_once __DIR__ . '/../src/Internal/SLHDSAAlgorithms.php';
+
 function check(bool $ok, string $step): void
 {
     if (!$ok) {
@@ -93,7 +97,14 @@ function exercise(string $name, int $oid, int $keyBytes, int $sigBytes, string $
     $prefix = "\x30" . chr(16 + $keyBytes) . hex2bin('300b06096086480165030403') . chr($oid)
         . "\x03" . chr(1 + $keyBytes) . "\x00";
     check(strlen($spki) === strlen($prefix) + $keyBytes && str_starts_with($spki, $prefix), 'SPKI OID/parameters/key length');
-    check(publicDer($private) === $spki && publicDer($public) === $spki, 'Exact SPKI export from both keys');
+    $expectedUri = 'http://www.w3.org/2026/08/xmldsig-more#' . strtolower($name);
+    SLHDSAAlgorithms::assertMatches($spki, $expectedUri);
+    foreach ([$private, $public] as $key) {
+        $export = publicDer($key);
+        check($export === $spki, 'Exact SPKI export from both keys');
+        SLHDSAAlgorithms::assertMatches($export, $expectedUri);
+    }
+    printf("PASS %s: CLI SPKI and both PHP public exports identified\n", $name);
 
     $privateDer = openssl_pkey_get_private(pem('PRIVATE KEY', file_get_contents($dir . '/private.der')));
     $publicDer = openssl_pkey_get_public(pem('PUBLIC KEY', $spki));
