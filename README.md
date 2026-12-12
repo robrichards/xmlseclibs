@@ -5,8 +5,8 @@ xmlseclibs is a library written in PHP for working with XML Encryption and Signa
 The author of xmlseclibs is Rob Richards.
 
 # Branches
-* master: 5.0.x (unreleased, planned December 2026); requires PHP version 8.3+
-* 4.0: unsupported; requires PHP 8.0+
+* master: 5.0.x (released 09, Dec 2026); requires PHP version 8.3+
+* 4.0: unsupported, no further releases; requires PHP 8.0+
 * 3.1: Added AES-GCM support requiring 7.1+
 * 3.0: Removes mcrypt usage requiring 5.4+ (5.6.24+ recommended for security reasons)
 * 2.0: Contains namespace support requiring 5.3+
@@ -16,7 +16,7 @@ See [SECURITY.md](SECURITY.md) for supported versions and reporting instructions
 
 # Requirements
 
-xmlseclibs requires PHP version 8.3 or greater and phpseclib 3.0.58 or later. OpenSSL is optional (phpseclib is used for crypto).
+xmlseclibs requires PHP 8.3 or later, phpseclib 3.x (3.0.59 or later), and the DOM, libxml and OpenSSL extensions (phpseclib is used for crypto).
 
 ## Security notes
 
@@ -39,7 +39,8 @@ xmlseclibs requires PHP version 8.3 or greater and phpseclib 3.0.58 or later. Op
 
 ## Upgrading from 4.0.x to 5.0
 
-This release requires PHP 8.3 or later (4.0.x required PHP 8.0 or later) and phpseclib 3.0.58 or later (4.0.2 required 3.0.57 or later).
+This release requires PHP 8.3 or later (4.0.x required PHP 8.0 or later) and phpseclib 3.x (3.0.59 or later as of 5.0.1; 5.0.0 required 3.0.58 or later; 4.0.2 required 3.0.57 or later).
+`ext-openssl` is required again (it was optional in 4.0.x).
 
 Upgrading from 3.1.x? Also read [Upgrading from 3.1.x to 5.0: stored documents and keys](#upgrading-from-31x-to-50-stored-documents-and-keys).
 
@@ -294,7 +295,7 @@ certificates an application may already have stored. The full lists are in
   public `key` property with an OpenSSL key object for RSA keys and
   certificates. Since 4.0 it holds the loaded string (the PEM, DER or raw
   key, or the PEM certificate). Code that passed it to `openssl_*`
-  functions must load an OpenSSL key itself (ext-openssl is optional):
+  functions must load an OpenSSL key itself:
 
   ```php
   $handle = openssl_pkey_get_private($objKey->key, $objKey->passphrase);
@@ -339,6 +340,7 @@ For documents, keys and certificates stored by a 3.1.x application, see [Upgradi
 ### Platform
 - **PHP 8.0+ required** (was 5.4+)
 - 4.0 introduced the phpseclib 3 dependency and made `ext-openssl` optional. As of 4.0.2, the minimum phpseclib version was 3.0.57.
+- 5.0 requires `ext-openssl` again.
 
 ### Signature verification
 - **DOCTYPE rejected by default** during verification (`locateSignature` / `verifyDocument`). Opt out: `$dsig->forbidDoctype = false` or `enableLegacyMode()`
