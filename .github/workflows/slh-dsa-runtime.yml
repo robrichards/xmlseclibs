@@ -1,4 +1,4 @@
-name: SLH-DSA runtime feasibility
+name: SLH-DSA handler and runtime
 
 on:
   push:
@@ -10,58 +10,75 @@ permissions:
 
 jobs:
   runtime:
-    name: PHP ${{ matrix.php }} / OpenSSL 3.5+ (${{ matrix.php == '8.3' && 'expected unsupported' || 'expected supported' }})
+    name: PHP ${{ matrix.php }} / ${{ matrix.debian }} (${{ matrix.mode }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        php: ['8.3', '8.4', '8.5', '8.6']
-    container:
-      image: php:${{ matrix.php }}-cli-trixie
+        include:
+          - {php: '8.3', debian: trixie, mode: php83}
+          - {php: '8.4', debian: trixie, mode: supported, coverage: true}
+          - {php: '8.5', debian: trixie, mode: supported}
+          - {php: '8.6', debian: trixie, mode: supported}
+          - {php: '8.4', debian: trixie, mode: supported-lowest}
+          - {php: '8.3', debian: bookworm, mode: old-runtime}
+          - {php: '8.4', debian: bookworm, mode: old-runtime}
+          - {php: '8.5', debian: bookworm, mode: old-runtime}
+          - {php: '8.6', debian: bookworm, mode: old-runtime}
     steps:
-      - name: Install OpenSSL CLI and checkout dependencies
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends openssl git ca-certificates
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Report runtime
+      - name: Resolve PHP image
+        id: image
+        env:
+          IMAGE_TAG: php:${{ matrix.php }}-cli-${{ matrix.debian }}
         run: |
-          php -v
-          php --ri openssl
-          openssl version
-      - name: Run all 12 parameter sets (no skips)
-        run: php tests/slh-dsa-runtime.php
-      - name: Confirm ordinary provider can load the fixture
-        run: php tests/slh-dsa-capability.php available
-      - name: Confirm restricted provider fails to load the same fixture
+          docker pull "$IMAGE_TAG"
+          image=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE_TAG")
+          printf 'image=%s\n' "$image" >> "$GITHUB_OUTPUT"
+          printf 'Image tag `%s`\n\nManifest `%s`\n\nConfig `%s`\n' \
+            "$IMAGE_TAG" "$image" "$(docker image inspect --format '{{.Id}}' "$IMAGE_TAG")" >> "$GITHUB_STEP_SUMMARY"
+      - name: Run handler suite and native controls
+        shell: bash
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
+          SLH_DSA_EXPECT: ${{ matrix.mode }}
+          EXPECTED_PHP: ${{ matrix.php }}
+          SLH_DSA_COVERAGE: ${{ matrix.coverage && '1' || '0' }}
         run: |
-          OPENSSL_CONF="$PWD/tests/slh-dsa-provider-restricted.cnf" php tests/slh-dsa-capability.php restricted-provider
-
-  old-runtime:
-    name: PHP ${{ matrix.php }} / OpenSSL before 3.5 (expected unsupported)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        php: ['8.3', '8.4', '8.5', '8.6']
-    container:
-      image: php:${{ matrix.php }}-cli-bookworm
-    steps:
-      - name: Install OpenSSL CLI and checkout dependencies
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends git ca-certificates openssl
-      - uses: actions/checkout@v5
+          fixtures=$(mktemp -d)
+          trap 'rm -rf "$fixtures"' EXIT
+          if [[ "$SLH_DSA_EXPECT" == old-runtime ]]; then
+            docker pull php:8.4-cli-trixie
+            generator=$(docker image inspect --format '{{index .RepoDigests 0}}' php:8.4-cli-trixie)
+            printf '\nPrivate fixture generator `%s`\n' "$generator" >> "$GITHUB_STEP_SUMMARY"
+            docker run --rm --mount "type=bind,source=$PWD,target=/source,readonly" \
+              --mount "type=bind,source=$fixtures,target=/fixtures" "$generator" bash -ec '
+                apt-get update
+                apt-get install -y --no-install-recommends openssl
+                bash /source/tests/slh-dsa/make-capability-keys.sh /fixtures
+              ' |& tee slh-dsa-runtime.log
+          fi
+          docker run --rm --mount "type=bind,source=$PWD,target=$PWD" --workdir "$PWD" \
+            --mount "type=bind,source=$fixtures,target=/fixtures" --env SLH_DSA_FIXTURES=/fixtures \
+            --env SLH_DSA_EXPECT --env EXPECTED_PHP --env SLH_DSA_COVERAGE \
+            "$IMAGE" bash tests/slh-dsa/run-runtime-job.sh |& tee -a slh-dsa-runtime.log
+      - name: Preserve runtime and test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          persist-credentials: false
-      - name: Report runtime
-        run: |
-          php -v
-          php --ri openssl
-          openssl version
-      - name: Confirm SLH-DSA is unavailable but RSA still works
-        run: php tests/slh-dsa-capability.php old-runtime
+          name: slh-dsa-${{ matrix.php }}-${{ matrix.debian }}-${{ matrix.mode }}
+          path: |
+            slh-dsa-runtime.log
+            slh-dsa-benchmarks.txt
+            slh-dsa-clover.xml
+      - name: Upload handler coverage
+        if: matrix.coverage
+        uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./slh-dsa-clover.xml
+          flags: slh-dsa-supported
+          disable_search: true

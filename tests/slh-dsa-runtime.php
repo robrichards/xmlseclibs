@@ -75,6 +75,41 @@ function expectUnsupportedDigest(callable $operation, string $step): void
     while (openssl_error_string() !== false) {}
 }
 
+function drainOpenSSLErrors(): int
+{
+    $count = 0;
+    while (openssl_error_string() !== false) {
+        ++$count;
+    }
+    return $count;
+}
+
+function reportVerificationResults(string $data, string $signature, OpenSSLAsymmetricKey $public): void
+{
+    $modified = $signature;
+    $modified[0] = chr(ord($modified[0]) ^ 1);
+    foreach ([
+        ['valid', $data, $signature, 0, false, [1]],
+        ['different message', $data . '!', $signature, 0, false, [0]],
+        ['different signature', $data, $modified, 0, false, [0]],
+        ['different message with a seeded queue', $data . '!', $signature, 0, true, [0]],
+        ['initialization control with incompatible digest', $data, $signature, OPENSSL_ALGO_SHA256, false, [0, -1]],
+        ['valid after initialization control', $data, $signature, 0, false, [1]],
+    ] as [$case, $message, $bytes, $digest, $seed, $expected]) {
+        drainOpenSSLErrors();
+        if ($seed) {
+            check(@openssl_pkey_get_public('not a key') === false, 'Could not seed OpenSSL errors');
+        }
+        $stale = drainOpenSSLErrors();
+        $result = openssl_verify($message, $bytes, $public, $digest);
+        $fresh = drainOpenSSLErrors();
+        check(!$seed || $stale > 0, 'Expected a populated OpenSSL error queue');
+        check(in_array($result, $expected, true), 'Unexpected native verification result for ' . $case);
+        printf("Native SHA2-128s, %s: %s %d, stale errors %d, fresh errors %d\n",
+            $case, get_debug_type($result), $result, $stale, $fresh);
+    }
+}
+
 function exercise(string $name, int $oid, int $keyBytes, int $sigBytes, string $dir): void
 {
     $pass = 'xmlseclibs-disposable-test-only';
@@ -151,6 +186,9 @@ function exercise(string $name, int $oid, int $keyBytes, int $sigBytes, string $
     $signature = '';
     check(openssl_sign($data, $signature, $private, 0), 'PHP pure signing (algorithm 0)');
     check(strlen($signature) === $sigBytes, 'Exact signature size');
+    if ($name === 'SLH-DSA-SHA2-128s') {
+        reportVerificationResults($data, $signature, $public);
+    }
     foreach ([$public, $publicDer, $certPublic] as $key) {
         check(openssl_verify($data, $signature, $key, 0) === 1, 'PHP verification');
     }

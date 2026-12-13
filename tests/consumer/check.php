@@ -8,6 +8,7 @@
 
 use phpseclib3\Crypt\RSA;
 use RobRichards\XMLSecLibs\Internal\KeyTransportAlgorithms;
+use RobRichards\XMLSecLibs\Internal\SLHDSA;
 use RobRichards\XMLSecLibs\Internal\SLHDSAAlgorithms;
 use RobRichards\XMLSecLibs\XMLSecEnc;
 use RobRichards\XMLSecLibs\XMLSecurityDSig;
@@ -29,6 +30,7 @@ switch ($mode) {
         require __DIR__ . '/vendor/autoload.php';
         class_exists(XMLSecurityDSig::class);
         class_exists(SLHDSAAlgorithms::class);
+        class_exists(SLHDSA::class);
         require $package;
         break;
     case 'direct-phpseclib-only':
@@ -51,7 +53,8 @@ switch ($mode) {
             }
         });
         require $vendor . '/phpseclib/phpseclib/phpseclib/bootstrap.php';
-        if (class_exists(KeyTransportAlgorithms::class) || class_exists(SLHDSAAlgorithms::class)) {
+        if (class_exists(KeyTransportAlgorithms::class) || class_exists(SLHDSAAlgorithms::class)
+            || class_exists(SLHDSA::class)) {
             fwrite(STDERR, "setup error: xmlseclibs is already resolvable\n");
             exit(2);
         }
@@ -64,6 +67,9 @@ switch ($mode) {
 
 if (!class_exists(SLHDSAAlgorithms::class, $mode === 'autoload')) {
     throw new RuntimeException('SLH-DSA registry was not loaded');
+}
+if (!class_exists(SLHDSA::class, $mode === 'autoload')) {
+    throw new RuntimeException('SLH-DSA handler was not loaded');
 }
 $spki = base64_decode('MDAwCwYJYIZIAWUDBAMUAyEA2Ze/s2Px2q+1/KUHXv6a8f9QSYOVWYm2LCQxjWrG+No=', true);
 $uri = 'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-sha2-128s';

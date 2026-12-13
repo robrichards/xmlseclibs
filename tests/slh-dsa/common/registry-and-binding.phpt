@@ -101,8 +101,24 @@ foreach ([
     }
 }
 echo "$rejected unknown URI checks rejected\n";
+
+$malformed = "\x30\x00";
+try {
+    SLHDSAAlgorithms::assertMatches($malformed, $uri . '-unknown');
+    throw new RuntimeException('Unexpected URI accepted with malformed DER');
+} catch (InvalidArgumentException) {
+    echo "Unknown URI rejected before inspecting malformed DER\n";
+}
+try {
+    SLHDSAAlgorithms::assertMatches($malformed, $uri);
+    throw new RuntimeException('Malformed DER accepted with a known URI');
+} catch (UnexpectedValueException) {
+    echo "Malformed DER rejected for known URI\n";
+}
 ?>
 --EXPECT--
 12 registry entries identified
 12 exact matches, 132 variant mismatches rejected
 16 unknown URI checks rejected
+Unknown URI rejected before inspecting malformed DER
+Malformed DER rejected for known URI
