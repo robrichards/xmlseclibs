@@ -70,9 +70,17 @@ final class SLHDSAKeyTest extends TestCase
             self::expectFailure(RuntimeException::class, static fn () => SLHDSA::loadPrivateKey($uri, $publicPem));
 
             $otherFamily = $family === 'sha2' ? 'shake' : 'sha2';
-            $otherSpeed = substr($variant, 0, -1) . (str_ends_with($variant, 's') ? 'f' : 's');
-            foreach ([self::URI_PREFIX . "$otherFamily-$variant", self::URI_PREFIX . "$family-$otherSpeed"] as $otherUri) {
+            $level = substr($variant, 0, -1);
+            $speed = substr($variant, -1);
+            $otherSpeed = $speed === 's' ? 'f' : 's';
+            $otherUris = [self::URI_PREFIX . "$otherFamily-$variant", self::URI_PREFIX . "$family-$level$otherSpeed"];
+            foreach ($otherUris as $otherUri) {
                 self::expectFailure(DomainException::class, static fn () => SLHDSA::loadPublicKey($otherUri, $publicDer));
+            }
+            foreach (['128', '192', '256'] as $otherLevel) {
+                if ($otherLevel !== $level) {
+                    $otherUris[] = self::URI_PREFIX . "$family-$otherLevel$speed";
+                }
             }
 
             $signNanoseconds = $verifyNanoseconds = 0;
@@ -86,7 +94,7 @@ final class SLHDSAKeyTest extends TestCase
                     self::assertSame(self::PRIVATE_LOAD_ERROR, $failure->getMessage());
                     assertSlhDsaSanitized($failure, [$material, self::WRONG_PASSPHRASE], 'loadPrivateKey', [1, 2]);
                 }
-                foreach ([self::URI_PREFIX . "$otherFamily-$variant", self::URI_PREFIX . "$family-$otherSpeed"] as $otherUri) {
+                foreach ($otherUris as $otherUri) {
                     self::expectFailure(DomainException::class,
                         static fn () => SLHDSA::loadPrivateKey($otherUri, $material, $passphrase));
                 }
@@ -134,6 +142,24 @@ final class SLHDSAKeyTest extends TestCase
                 unlink($file);
             }
             rmdir($dir);
+        }
+    }
+
+    public function testTraceCheckInspectsStringArgumentsOutsideHandlerFrames(): void
+    {
+        $ignoreArgs = ini_set('zend.exception_ignore_args', '0');
+        try {
+            $uri = self::URI_PREFIX . 'sha2-128s';
+            $marker = 'disposable-outer-frame-marker';
+            $argument = str_repeat('x', 64) . $marker;
+            $load = static fn (string $outerArgument) => SLHDSA::loadPrivateKey($uri, "\x30", '');
+            $failure = self::expectFailure(RuntimeException::class, static fn () => $load($argument));
+            self::assertSame(self::PRIVATE_LOAD_ERROR, $failure->getMessage());
+            $traceFailure = self::expectFailure(LogicException::class,
+                static fn () => assertSlhDsaSanitized($failure, [$marker], 'loadPrivateKey', [1, 2]));
+            self::assertSame('Unexpected string in an exception stack frame.', $traceFailure->getMessage());
+        } finally {
+            ini_set('zend.exception_ignore_args', $ignoreArgs);
         }
     }
 
@@ -194,13 +220,62 @@ final class SLHDSAKeyTest extends TestCase
         self::expectFailure(UnexpectedValueException::class, static fn () => SLHDSA::loadPublicKey($uri, $malformed));
         $this->assertPrivateLoadFailure($uri, $malformed, '');
 
-        $rsa = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048]);
-        self::assertInstanceOf(OpenSSLAsymmetricKey::class, $rsa);
-        self::assertTrue(openssl_pkey_export($rsa, $rsaPem));
-        self::expectFailure(UnexpectedValueException::class, static fn () => SLHDSA::loadPrivateKey($uri, $rsaPem));
-        $details = openssl_pkey_get_details($rsa);
-        self::assertIsArray($details);
-        self::expectFailure(UnexpectedValueException::class, static fn () => SLHDSA::loadPublicKey($uri, $details['key']));
+        foreach ([
+            ['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048],
+            ['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1'],
+        ] as $options) {
+            $key = openssl_pkey_new($options);
+            self::assertInstanceOf(OpenSSLAsymmetricKey::class, $key);
+            self::assertTrue(openssl_pkey_export($key, $pem));
+            self::expectFailure(UnexpectedValueException::class, static fn () => SLHDSA::loadPrivateKey($uri, $pem));
+            $details = openssl_pkey_get_details($key);
+            self::assertIsArray($details);
+            self::expectFailure(UnexpectedValueException::class, static fn () => SLHDSA::loadPublicKey($uri, $details['key']));
+        }
+    }
+
+    public function testPemRequiresNewlinesAtBothMarkers(): void
+    {
+        $this->withFixture(function (string $dir, string $uri): void {
+            $this->openssl($dir, ['pkcs8', '-topk8', '-in', 'private.pem', '-v2', 'aes-256-cbc',
+                '-passout', 'stdin', '-out', 'encrypted.pem'], self::PASSPHRASE . "\n");
+
+            $ignoreArgs = ini_set('zend.exception_ignore_args', '0');
+            try {
+                foreach ([
+                    'PUBLIC KEY' => ['public.pem', ''],
+                    'PRIVATE KEY' => ['private.pem', ''],
+                    'ENCRYPTED PRIVATE KEY' => ['encrypted.pem', self::PASSPHRASE],
+                ] as $label => [$file, $passphrase]) {
+                    $pem = file_get_contents($dir . '/' . $file);
+                    $begin = "-----BEGIN $label-----";
+                    $end = "-----END $label-----";
+                    if ($label === 'PUBLIC KEY') {
+                        self::assertInstanceOf(SLHDSA::class, SLHDSA::loadPublicKey($uri, $pem));
+                    } else {
+                        self::assertInstanceOf(SLHDSA::class, SLHDSA::loadPrivateKey($uri, $pem, $passphrase));
+                    }
+                    foreach ([
+                        str_replace("$begin\n", $begin, $pem),
+                        str_replace("\n$end", $end, $pem),
+                    ] as $invalid) {
+                        self::assertTrue($invalid !== $pem, 'Expected the PEM marker newline to be removed.');
+                        if ($label === 'PUBLIC KEY') {
+                            $failure = self::expectFailure(UnexpectedValueException::class,
+                                static fn () => SLHDSA::loadPublicKey($uri, $invalid));
+                            self::assertSame('Expected canonical SLH-DSA SubjectPublicKeyInfo.', $failure->getMessage());
+                        } else {
+                            $failure = self::expectFailure(RuntimeException::class,
+                                static fn () => SLHDSA::loadPrivateKey($uri, $invalid, $passphrase));
+                            self::assertSame(self::PRIVATE_LOAD_ERROR, $failure->getMessage());
+                            assertSlhDsaSanitized($failure, [$invalid, $passphrase], 'loadPrivateKey', [1, 2]);
+                        }
+                    }
+                }
+            } finally {
+                ini_set('zend.exception_ignore_args', $ignoreArgs);
+            }
+        });
     }
 
     public function testSigningConsistencyWithInconsistentDisposableKey(): void
@@ -216,23 +291,28 @@ final class SLHDSAKeyTest extends TestCase
             $inconsistent = $der;
             $inconsistent[strlen($der) - 1] = chr(ord($der[strlen($der) - 1]) ^ 1);
 
-            $native = openssl_pkey_get_private(self::pem('PRIVATE KEY', $inconsistent));
-            self::assertInstanceOf(OpenSSLAsymmetricKey::class, $native);
-            $nativeDetails = openssl_pkey_get_details($native);
-            self::assertIsArray($nativeDetails);
-            $public = SLHDSA::loadPublicKey($uri, $nativeDetails['key']);
-            self::assertTrue(openssl_sign(self::MESSAGE, $signature, $native, 0));
-            self::assertSame(0, $public->verify(self::MESSAGE, $signature));
+            $native = @openssl_pkey_get_private(self::pem('PRIVATE KEY', $inconsistent));
+            if ($native === false) {
+                // Providers may reject an inconsistent key during import.
+                $this->assertPrivateLoadFailure($uri, $inconsistent, '');
+            } else {
+                self::assertInstanceOf(OpenSSLAsymmetricKey::class, $native);
+                $nativeDetails = openssl_pkey_get_details($native);
+                self::assertIsArray($nativeDetails);
+                $public = SLHDSA::loadPublicKey($uri, $nativeDetails['key']);
+                self::assertTrue(openssl_sign(self::MESSAGE, $signature, $native, 0));
+                self::assertSame(0, $public->verify(self::MESSAGE, $signature));
 
-            $private = SLHDSA::loadPrivateKey($uri, $inconsistent);
-            $failure = self::expectFailure(RuntimeException::class, static fn () => $private->sign(self::MESSAGE));
-            self::assertSame('SLH-DSA signing failed.', $failure->getMessage());
+                $private = SLHDSA::loadPrivateKey($uri, $inconsistent);
+                $failure = self::expectFailure(RuntimeException::class, static fn () => $private->sign(self::MESSAGE));
+                self::assertSame('SLH-DSA signing failed.', $failure->getMessage());
+            }
             $private = SLHDSA::loadPrivateKey($uri, $der);
             self::assertSame(1, SLHDSA::loadPublicKey($uri, $publicDer)->verify(self::MESSAGE, $private->sign(self::MESSAGE)));
         });
     }
 
-    public function testVerificationLegacyParityAndCallerDiagnostics(): void
+    public function testSigningAndVerificationLegacyParityAndCallerDiagnostics(): void
     {
         $this->withFixture(function (string $dir, string $uri): void {
             $private = SLHDSA::loadPrivateKey($uri, file_get_contents($dir . '/private.pem'));
@@ -241,9 +321,17 @@ final class SLHDSAKeyTest extends TestCase
             $dsig = new XMLSecurityDSig();
             $before = [$public->verify(self::MESSAGE, $signature), $public->verify('different', $signature)];
             $dsig->enableLegacyMode();
+            $legacySignature = $private->sign(self::MESSAGE);
             $after = [$public->verify(self::MESSAGE, $signature), $public->verify('different', $signature)];
             self::assertSame([1, 0], $before);
             self::assertSame($before, $after);
+            $signatureBytes = SLHDSAAlgorithms::lookup($uri)['signatureBytes'];
+            self::assertSame($signatureBytes, strlen($signature));
+            self::assertSame($signatureBytes, strlen($legacySignature));
+            self::assertSame($before, [
+                $public->verify(self::MESSAGE, $legacySignature),
+                $public->verify('different', $legacySignature),
+            ]);
 
             // Keep this diagnostic control separate from handler behavior.
             while (openssl_error_string() !== false) {}

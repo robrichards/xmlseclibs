@@ -15,17 +15,14 @@ function assertSlhDsaSanitized(
     }
     $entryArguments = null;
     foreach ($failure->getTrace() as $frame) {
-        if (($frame['class'] ?? null) !== SLHDSA::class) {
-            continue;
-        }
-        if ($frame['function'] === $method) {
+        if (($frame['class'] ?? null) === SLHDSA::class && $frame['function'] === $method) {
             $entryArguments = $frame['args'] ?? [];
         }
         foreach ($frame['args'] ?? [] as $argument) {
             if (is_string($argument)) {
                 foreach ($sensitive as $secret) {
                     if ($secret !== '' && str_contains($argument, $secret)) {
-                        throw new LogicException('Unexpected string in an SLH-DSA stack frame.');
+                        throw new LogicException('Unexpected string in an exception stack frame.');
                     }
                 }
             }

@@ -119,18 +119,27 @@ namespace {
             throw new LogicException('Expected successful signing with consistency check.');
         }
 
-        $verifyMode = 'invalid';
-        expectProcessingError(static fn () => $private->sign($message), [$message], 'sign', [0]);
-        if ($verifyCalls !== 2) {
-            throw new LogicException('Expected signing consistency verification.');
+        $verificationErrors = ['negative', 'unexpected-int', 'unexpected-string', 'unexpected-bool', 'false', 'warning', 'exception'];
+        foreach (['invalid', ...$verificationErrors] as $verifyMode) {
+            $callsBeforeSign = $verifyCalls;
+            expectProcessingError(static fn () => $private->sign($message), [$message], 'sign', [0]);
+            if ($verifyCalls !== $callsBeforeSign + 1) {
+                throw new LogicException('Expected one signing consistency verification.');
+            }
+            $currentHandler = set_error_handler($callerHandler, E_WARNING);
+            restore_error_handler();
+            if ($currentHandler !== $callerHandler) {
+                throw new LogicException('Caller warning handler was changed.');
+            }
         }
 
         $verifyMode = 'exception';
+        $callsAfterSigning = $verifyCalls;
         if ($public->verify($message, substr($signature, 1)) !== 0
-            || $public->verify($message, $signature . "\0") !== 0 || $verifyCalls !== 2) {
+            || $public->verify($message, $signature . "\0") !== 0 || $verifyCalls !== $callsAfterSigning) {
             throw new LogicException('Verification reached with an unexpected signature length.');
         }
-        foreach (['negative', 'unexpected-int', 'unexpected-string', 'unexpected-bool', 'false', 'warning', 'exception'] as $verifyMode) {
+        foreach ($verificationErrors as $verifyMode) {
             expectProcessingError(static fn () => $public->verify($message, $signature),
                 [$message, $signature], 'verify', [0, 1]);
             $currentHandler = set_error_handler($callerHandler, E_WARNING);
