@@ -97,7 +97,7 @@ jobs:
         with:
           php-version: ${{ matrix.php-versions }}
           extensions: openssl
-          tools: phpunit/phpunit:9.5
+          tools: phpunit:9.5
 
       - uses: actions/checkout@v3
         with:
