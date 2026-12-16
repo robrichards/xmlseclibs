@@ -1,5 +1,14 @@
 xmlseclibs.php
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
+15, Dec 2026, 3.1.6
+Bug Fixes:
+- Validate the SignatureMethod declaration against the key algorithm before verifying.
+- Use constant-time comparison for HMAC-SHA1 signature values and reference digests.
+- Reject recognized certificate and asymmetric key material used as an HMAC-SHA1 key.
+- Reject truncated CBC ciphertext and invalid padding lengths.
+- Reject invalid decrypted XML before replacing existing nodes.
+- Use consistent parser settings for decrypted XML.
+
 12, Dec 2026, 3.1.5
 Security:
 - Validate AES-GCM Authentication Tag (Sideni)

@@ -3,6 +3,7 @@ namespace RobRichards\XMLSecLibs;
 
 use DOMElement;
 use Exception;
+use RobRichards\XMLSecLibs\Utils\ByteComparison;
 
 /**
  * xmlseclibs.php
@@ -357,10 +358,12 @@ class XMLSecurityKey
     public function loadKey($key, $isFile=false, $isCert = false)
     {
         if ($isFile) {
-            $this->key = file_get_contents($key);
-        } else {
-            $this->key = $key;
+            $key = file_get_contents($key);
         }
+        if ($this->cryptParams['library'] === self::HMAC_SHA1 && ($isCert || self::hasHmacKeyMaterial($key))) {
+            throw new Exception('Invalid HMAC key material');
+        }
+        $this->key = $key;
         if ($isCert) {
             $this->key = openssl_x509_read($this->key);
             openssl_x509_export($this->key, $str_cert);
@@ -396,6 +399,80 @@ class XMLSecurityKey
                     throw new Exception('Unknown type');
             }
         }
+    }
+
+    /**
+     * Check for a matching pair of key or certificate PEM delimiters.
+     *
+     * @param mixed $key
+     * @return bool
+     */
+    private static function hasPemKeyDelimiters($key)
+    {
+        if (! is_string($key)) {
+            return false;
+        }
+        foreach (array('CERTIFICATE', 'TRUSTED CERTIFICATE', 'X509 CERTIFICATE', 'PUBLIC KEY', 'RSA PUBLIC KEY',
+            'PRIVATE KEY', 'ENCRYPTED PRIVATE KEY', 'RSA PRIVATE KEY', 'EC PRIVATE KEY', 'DSA PRIVATE KEY') as $label) {
+            $opening = '-----BEGIN ' . $label . '-----';
+            $start = strpos($key, $opening);
+            if ($start !== false && strpos($key, '-----END ' . $label . '-----', $start + strlen($opening)) !== false) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * @param object $value
+     * @return string
+     */
+    private static function stringifyHmacObject($value)
+    {
+        // PHP 5.6's native HMAC argument parsing uses GMP's decimal cast for these subclasses.
+        if (PHP_VERSION_ID >= 50600 && PHP_VERSION_ID < 50700 && extension_loaded('gmp')
+            && $value instanceof \GMP && get_class($value) !== 'GMP') {
+            return \gmp_strval($value);
+        }
+        return (string) $value;
+    }
+
+    /**
+     * Preserve the order in which hash_hmac() converts the data and key.
+     *
+     * @param mixed $data
+     * @param mixed $key
+     * @return bool|null Null when the native call already rejected the data.
+     */
+    private function prepareHmacArguments(&$data, &$key)
+    {
+        $key = $this->key;
+        if (is_object($data) && method_exists($data, '__toString')) {
+            $data = self::stringifyHmacObject($data);
+        }
+        if (is_object($key) && (method_exists($key, '__toString')
+            || (extension_loaded('gmp') && get_class($key) === 'GMP'))) {
+            if (is_array($data)) {
+                // The native call rejects array data before consulting the key.
+                $key = '';
+                return true;
+            }
+            if ($data !== null && ! is_scalar($data) && ! (is_object($data) && method_exists($data, '__toString'))) {
+                // Let the native call accept or reject non-Stringable data before converting the key.
+                if (\hash_hmac("sha1", $data, '', true) === null) {
+                    return null;
+                }
+                // Snapshot accepted data before the key callback can mutate it.
+                $data = (string) $data;
+            }
+            if ($data === null && PHP_VERSION_ID >= 80100) {
+                // Let the native deprecation handler run before converting the key.
+                \hash_hmac("sha1", $data, '', true);
+                $data = '';
+            }
+            $key = self::stringifyHmacObject($key);
+        }
+        return ($key === null || is_scalar($key)) && ! self::hasHmacKeyMaterial($key);
     }
 
     /**
@@ -465,9 +542,11 @@ class XMLSecurityKey
     private function decryptSymmetric($data)
     {
         $iv_length = openssl_cipher_iv_length($this->cryptParams['cipher']);
+        $input = $data;
         $this->iv = substr($data, 0, $iv_length);
         $data = substr($data, $iv_length);
         $authTag = null;
+        $validateCbc = false;
         if(in_array($this->cryptParams['cipher'], ['aes-128-gcm', 'aes-192-gcm', 'aes-256-gcm'])) {
             if (version_compare(PHP_VERSION, '7.1.0') < 0) {
                 throw new Exception('PHP 7.1.0 is required to use AES GCM algorithms');
@@ -481,11 +560,33 @@ class XMLSecurityKey
             $data = substr($data, 0, $offset);
             $decrypted = openssl_decrypt($data, $this->cryptParams['cipher'], $this->key, OPENSSL_RAW_DATA, $this->iv, $authTag);
         } else {
-            $decrypted = openssl_decrypt($data, $this->cryptParams['cipher'], $this->key, OPENSSL_RAW_DATA | OPENSSL_ZERO_PADDING, $this->iv);
+            $cipher = $this->cryptParams['cipher'];
+            $validateCbc = $iv_length !== false && is_string($input);
+            $overloaded = $validateCbc && (ini_get('mbstring.func_overload') & 2);
+            if ($validateCbc && ($overloaded ? mb_strlen($input, '8bit') : strlen($input)) <= $iv_length) {
+                // A plain unset key can be checked without reading the undefined property.
+                // A subclass getter must still be read once, without invoking __isset().
+                $hasKey = array_key_exists('key', (array) $this) || method_exists($this, '__get');
+                $key = $hasKey ? $this->key : null;
+                if ($key === null || is_string($key)) {
+                    throw new Exception('Failure decrypting Data');
+                }
+            } else {
+                $key = $this->key;
+            }
+            $decrypted = openssl_decrypt($data, $cipher, $key, OPENSSL_RAW_DATA | OPENSSL_ZERO_PADDING, $this->iv);
+            $validateCbc = $validateCbc && ($key === null || is_string($key));
         }
         
         if (false === $decrypted) {
             throw new Exception('Failure decrypting Data (openssl symmetric) - ' . openssl_error_string());
+        }
+        if ($validateCbc) {
+            $length = $overloaded ? mb_strlen($decrypted, '8bit') : strlen($decrypted);
+            $padding = $length > 0 ? ord($decrypted[$length - 1]) : 0;
+            if ($padding < 1 || $padding > $this->cryptParams['blocksize'] || $padding > $length) {
+                throw new Exception('Failure decrypting Data');
+            }
         }
         return null !== $authTag ? $decrypted : $this->unpadISO10126($decrypted);
     }
@@ -646,7 +747,14 @@ class XMLSecurityKey
             case 'openssl':
                 return $this->signOpenSSL($data);
             case (self::HMAC_SHA1):
-                return hash_hmac("sha1", $data, $this->key, true);
+                $valid = $this->prepareHmacArguments($data, $key);
+                if ($valid === null) {
+                    return null;
+                }
+                if (! $valid) {
+                    throw new Exception('Invalid HMAC key material');
+                }
+                return hash_hmac("sha1", $data, $key, true);
         }
     }
 
@@ -672,8 +780,27 @@ class XMLSecurityKey
             case 'openssl':
                 return $this->verifyOpenSSL($data, $signature);
             case (self::HMAC_SHA1):
-                $expectedSignature = hash_hmac("sha1", $data, $this->key, true);
-                return strcmp($signature, $expectedSignature) == 0;
+                $valid = $this->prepareHmacArguments($data, $key);
+                if ($valid === null) {
+                    // The native call already reported invalid data on this path; never treat it as verified.
+                    return false;
+                } elseif (! $valid) {
+                    return false;
+                } else {
+                    $expectedSignature = hash_hmac("sha1", $data, $key, true);
+                }
+
+                // Preserve the signature conversions performed after the HMAC call.
+                if ($signature === null || is_scalar($signature)) {
+                    $signature = (string) $signature;
+                } elseif (extension_loaded('gmp') && $signature instanceof \GMP) {
+                    // Native string argument parsing uses the GMP decimal representation.
+                    $signature = \gmp_strval($signature);
+                } elseif (is_object($signature) && method_exists($signature, '__toString')) {
+                    $signature = (string) $signature;
+                }
+
+                return ByteComparison::equals($expectedSignature, $signature);
         }
     }
 
@@ -811,6 +938,11 @@ class XMLSecurityKey
         $objKey->encryptedCtx = $objenc;
         XMLSecEnc::staticLocateKeyInfo($objKey, $element);
         return $objKey;
+    }
+
+    private static function hasHmacKeyMaterial($key)
+    {
+        return self::hasPemKeyDelimiters($key) || Utils\HmacKeyMaterial::matches($key);
     }
 
 }

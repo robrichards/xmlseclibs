@@ -264,8 +264,19 @@ class XMLSecEnc
             if ($replace) {
                 switch ($this->type) {
                     case (self::Element):
+                        if ($decrypted === '') {
+                            throw new Exception('Failure decrypting Data');
+                        }
                         $newdoc = new DOMDocument();
-                        $newdoc->loadXML($decrypted);
+                        $newdoc->resolveExternals = false;
+                        $newdoc->substituteEntities = false;
+                        $newdoc->validateOnParse = false;
+                        $parsed = self::parseDecryptedXml(function () use ($newdoc, $decrypted) {
+                            return $newdoc->loadXML($decrypted, LIBXML_NONET);
+                        });
+                        if ($parsed === false || $newdoc->documentElement === null) {
+                            throw new Exception('Failure decrypting Data');
+                        }
                         if ($this->rawNode->nodeType == XML_DOCUMENT_NODE) {
                             return $newdoc;
                         }
@@ -279,7 +290,14 @@ class XMLSecEnc
                             $doc = $this->rawNode->ownerDocument;
                         }
                         $newFrag = $doc->createDocumentFragment();
-                        $newFrag->appendXML($decrypted);
+                        if ($decrypted !== '') {
+                            $parsed = self::parseDecryptedXml(function () use ($newFrag, $decrypted) {
+                                return $newFrag->appendXML($decrypted);
+                            });
+                            if ($parsed === false) {
+                                throw new Exception('Failure decrypting Data');
+                            }
+                        }
                         $parent = $this->rawNode->parentNode;
                         $parent->replaceChild($newFrag, $this->rawNode);
                         return $parent;
@@ -292,6 +310,28 @@ class XMLSecEnc
         } else {
             throw new Exception("Cannot locate encrypted data");
         }
+    }
+
+    private static function parseDecryptedXml($parse)
+    {
+        if (PHP_VERSION_ID >= 80000) {
+            return $parse();
+        }
+
+        $previous = libxml_disable_entity_loader(true);
+        // Restore the flag on every exit while retaining PHP 5.4 syntax.
+        try {
+            $result = $parse();
+        } catch (Exception $e) {
+            libxml_disable_entity_loader($previous);
+            throw $e;
+        } catch (\Throwable $e) {
+            libxml_disable_entity_loader($previous);
+            throw $e;
+        }
+        libxml_disable_entity_loader($previous);
+
+        return $result;
     }
 
     /**

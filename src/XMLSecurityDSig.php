@@ -6,6 +6,7 @@ use DOMElement;
 use DOMNode;
 use DOMXPath;
 use Exception;
+use RobRichards\XMLSecLibs\Utils\ByteComparison;
 use RobRichards\XMLSecLibs\Utils\XPath as XPath;
 
 /**
@@ -391,7 +392,7 @@ class XMLSecurityDSig
         $digValue = $this->calculateDigest($digestAlgorithm, $data, false);
         $query = 'string(./secdsig:DigestValue)';
         $digestValue = $xpath->evaluate($query, $refNode);
-        return ($digValue === base64_decode($digestValue));
+        return ByteComparison::equals($digValue, base64_decode($digestValue));
     }
 
     /**
@@ -769,6 +770,27 @@ class XMLSecurityDSig
     }
 
     /**
+     * @param DOMXPath $xpath
+     * @param DOMNode $node
+     * @return string|null
+     */
+    private function getSignatureAlgorithm($xpath, $node)
+    {
+        // Compare namespace URIs so in-scope prefix bindings cannot change selection.
+        $namespace = 'namespace-uri()="' . self::XMLDSIGNS . '"';
+        $signedInfo = $xpath->query('./*[local-name()="SignedInfo" and ' . $namespace . ']', $node);
+        if ($signedInfo->length !== 1) {
+            return null;
+        }
+        $methods = $xpath->query('./*[local-name()="SignatureMethod" and ' . $namespace . ']', $signedInfo->item(0));
+        if ($methods->length !== 1) {
+            return null;
+        }
+        $algorithm = $xpath->evaluate('string(./@Algorithm)', $methods->item(0));
+        return $algorithm === '' ? null : $algorithm;
+    }
+
+    /**
      * @param null|DOMNode $node
      * @return null|XMLSecurityKey
      */
@@ -782,10 +804,8 @@ class XMLSecurityDSig
         }
         if ($doc = $node->ownerDocument) {
             $xpath = new DOMXPath($doc);
-            $xpath->registerNamespace('secdsig', self::XMLDSIGNS);
-            $query = "string(./secdsig:SignedInfo/secdsig:SignatureMethod/@Algorithm)";
-            $algorithm = $xpath->evaluate($query, $node);
-            if ($algorithm) {
+            $algorithm = $this->getSignatureAlgorithm($xpath, $node);
+            if ($algorithm !== null) {
                 try {
                     $objKey = new XMLSecurityKey($algorithm, array('type' => 'public'));
                 } catch (Exception $e) {
@@ -818,6 +838,13 @@ class XMLSecurityDSig
         $doc = $this->sigNode->ownerDocument;
         $xpath = new DOMXPath($doc);
         $xpath->registerNamespace('secdsig', self::XMLDSIGNS);
+        $algorithm = $this->getSignatureAlgorithm($xpath, $this->sigNode);
+        if ($algorithm === null) {
+            throw new Exception('Invalid SignatureMethod declaration');
+        }
+        if ($algorithm !== $objKey->getAlgorithm()) {
+            throw new Exception('SignatureMethod does not match the verification key algorithm');
+        }
         $query = "string(./secdsig:SignatureValue)";
         $sigValue = $xpath->evaluate($query, $this->sigNode);
         if (empty($sigValue)) {
