@@ -4,9 +4,13 @@ xmlseclibs is a library written in PHP for working with XML Encryption and Signa
 
 The author of xmlseclibs is Rob Richards.
 
+
+# ** v3 will transition to EOL on June 30, 2027 **
+
 # Branches
 Master is currently the only actively maintained branch.
-* master/3.1: Added AES-GCM support requiring 7.1+
+* 3.2: Select fixes.
+* 3.1: Reference validation fixes and opt-in XPath control.
 * 3.0: Removes mcrypt usage requiring 5.4+ (5.6.24+ recommended for security reasons)
 * 2.0: Contains namespace support requiring 5.3+
 * 1.4: Contains auto-loader support while also maintaining backwards compatiblity with the older 1.3 version using the xmlseclibs.php file. Supports PHP 5.2+
