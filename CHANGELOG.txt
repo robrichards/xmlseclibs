@@ -1,5 +1,21 @@
 xmlseclibs.php
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
+18, Dec 2026, 3.2.0
+Features:
+- Add the public $allowXPathTransforms property to XMLSecurityDSig. It defaults
+  to true, which keeps the previous behavior. Set it to false to disable XPath
+  1.0 transforms during reference validation.
+
+Bug Fixes:
+- Resolve same-document fragment references only when exactly one element
+  matches the identifier.
+- Do not resolve same-document fragment references when the document contains a
+  retained entity reference in element content or in an ID attribute.
+- Leave no validated nodes when reference validation fails or throws an
+  exception.
+- Keep whole-document nodes in getValidatedNodes() when a numeric fragment
+  identifier uses the same key.
+
 15, Dec 2026, 3.1.6
 Bug Fixes:
 - Validate the SignatureMethod declaration against the key algorithm before verifying.
