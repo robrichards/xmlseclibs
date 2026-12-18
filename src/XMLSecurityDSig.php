@@ -84,6 +84,15 @@ class XMLSecurityDSig
     /** @var array */
     public $idNS = array();
 
+    /**
+     * Only literal boolean false disables XPath 1.0 transforms during base-class
+     * reference validation. Version 5.x treats any falsy value as disabled.
+     * Parse configuration and environment values as booleans before assigning them.
+     *
+     * @var bool
+     */
+    public $allowXPathTransforms = true;
+
     /** @var string|null */
     private $signedInfo = null;
 
@@ -407,7 +416,7 @@ class XMLSecurityDSig
         $xpath = new DOMXPath($refNode->ownerDocument);
         $xpath->registerNamespace('secdsig', self::XMLDSIGNS);
         $query = './secdsig:Transforms/secdsig:Transform';
-        $nodelist = $xpath->query($query, $refNode);
+        $nodelist = $xpath->query($query, $refNode, false);
         $canonicalMethod = 'http://www.w3.org/TR/2001/REC-xml-c14n-20010315';
         $arXPath = null;
         $prefixList = null;
@@ -486,12 +495,144 @@ class XMLSecurityDSig
     }
 
     /**
+     * Local names of the ID attributes used for fragment lookup: 'Id' plus each
+     * configured idKeys entry without its prefix.
+     *
+     * @return array local name => true
+     */
+    private function eligibleIdLocalNames()
+    {
+        $names = array('Id' => true);
+        if (is_array($this->idKeys)) {
+            foreach ($this->idKeys as $name) {
+                $name = XPath::filterAttrName($name);
+                $pos = strrpos($name, ':');
+                if ($pos !== false) {
+                    $name = substr($name, $pos + 1);
+                }
+                if ($name !== '') {
+                    $names[$name] = true;
+                }
+            }
+        }
+        return $names;
+    }
+
+    /**
+     * Whether an attribute can be an ID attribute for fragment lookup.
+     * Matches the attribute local name, in any namespace.
+     *
+     * @param DOMAttr $attribute
+     * @param array $names
+     * @return bool
+     */
+    private function isEligibleIdAttribute($attribute, array $names)
+    {
+        return isset($names[$attribute->localName]);
+    }
+
+    /**
+     * Linear firstChild/nextSibling walk. True if a retained entity reference node
+     * exists in element content, or as a child of an eligible ID attribute.
+     *
+     * @param DOMDocument $document
+     * @return bool
+     */
+    private function documentHasRetainedEntityReference($document)
+    {
+        $names = $this->eligibleIdLocalNames();
+        $root = $document->documentElement;
+        $node = $root;
+        while ($node !== null) {
+            if ($node->nodeType === XML_ENTITY_REF_NODE) {
+                return true;
+            }
+            if ($node->nodeType === XML_ELEMENT_NODE && $node->hasAttributes()) {
+                foreach ($node->attributes as $attribute) {
+                    if (!$this->isEligibleIdAttribute($attribute, $names)) {
+                        continue;
+                    }
+                    for ($c = $attribute->firstChild; $c !== null; $c = $c->nextSibling) {
+                        if ($c->nodeType === XML_ENTITY_REF_NODE) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            if ($node->nodeType === XML_ELEMENT_NODE && $node->firstChild !== null) {
+                $node = $node->firstChild;
+                continue;
+            }
+            while ($node !== null && $node->nextSibling === null) {
+                $node = $node->parentNode;
+                if ($node === null || $node->isSameNode($root)) {
+                    $node = null;
+                }
+            }
+            if ($node !== null) {
+                $node = $node->nextSibling;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Find the single eligible element in the reference's original document.
+     *
+     * @param DOMDocument $document
+     * @param string $identifier
+     * @return DOMElement|null
+     */
+    private function resolveFragment($document, $identifier)
+    {
+        // Linear walk (no DOMNodeList iteration, which is quadratic before PHP 8.3).
+        // Return no match if a retained entity reference exists in element content
+        // (document-wide), or in an attribute whose local name is an
+        // eligible ID attribute local name, in any namespace. Other attributes are ignored.
+        if ($this->documentHasRetainedEntityReference($document)) {
+            return null;
+        }
+
+        $xpath = new DOMXPath($document);
+        if (is_array($this->idNS)) {
+            foreach ($this->idNS as $prefix => $namespace) {
+                $xpath->registerNamespace($prefix, $namespace);
+            }
+        }
+        // Strip double quotes before matching, as in previous releases.
+        $literal = '"'.XPath::filterAttrValue($identifier, XPath::DOUBLE_QUOTE).'"';
+        $predicate = '@Id='.$literal;
+        if (is_array($this->idKeys)) {
+            foreach ($this->idKeys as $name) {
+                $predicate .= ' or @'.XPath::filterAttrName($name).'='.$literal;
+            }
+        }
+        // A small result set keeps libxml2 2.8 node-set sorting cheap.
+        $candidates = $xpath->query('//*['.$predicate.']');
+        if ($candidates === false || $candidates->length !== 1) {
+            return null;
+        }
+        return $candidates->item(0);
+    }
+
+    private function nextAvailableValidatedNodeIndex($index)
+    {
+        do {
+            $index = $index === PHP_INT_MAX ? 0 : $index + 1;
+        } while (isset($this->validatedNodes[$index]));
+
+        return $index;
+    }
+
+    /**
      * @param DOMNode $refNode
      * @return bool
+     * @throws Exception If the reference declares a disabled XPath transform.
      */
     public function processRefNode($refNode)
     {
         $dataObject = null;
+        $identifier = null;
 
         /*
          * Depending on the URI, we may not want to include comments in the result
@@ -502,28 +643,13 @@ class XMLSecurityDSig
         if ($uri = $refNode->getAttribute("URI")) {
             $arUrl = parse_url($uri);
             if (empty($arUrl['path'])) {
-                if ($identifier = $arUrl['fragment']) {
-
-                    /* This reference identifies a node with the given id by using
-                     * a URI on the form "#identifier". This should not include comments.
-                     */
+                if (!empty($arUrl['fragment'])) {
+                    $identifier = $arUrl['fragment'];
                     $includeCommentNodes = false;
-
-                    $xPath = new DOMXPath($refNode->ownerDocument);
-                    if ($this->idNS && is_array($this->idNS)) {
-                        foreach ($this->idNS as $nspf => $ns) {
-                            $xPath->registerNamespace($nspf, $ns);
-                        }
+                    $dataObject = $this->resolveFragment($refNode->ownerDocument, $identifier);
+                    if ($dataObject === null) {
+                        return false;
                     }
-                    $iDlist = '@Id="'.XPath::filterAttrValue($identifier, XPath::DOUBLE_QUOTE).'"';
-                    if (is_array($this->idKeys)) {
-                        foreach ($this->idKeys as $idKey) {
-                            $iDlist .= " or @".XPath::filterAttrName($idKey).'="'.
-                                XPath::filterAttrValue($identifier, XPath::DOUBLE_QUOTE).'"';
-                        }
-                    }
-                    $query = '//*['.$iDlist.']';
-                    $dataObject = $xPath->query($query)->item(0);
                 } else {
                     $dataObject = $refNode->ownerDocument;
                 }
@@ -536,6 +662,16 @@ class XMLSecurityDSig
 
             $dataObject = $refNode->ownerDocument;
         }
+        if ($this->allowXPathTransforms === false) {
+            $xpath = new DOMXPath($refNode->ownerDocument);
+            $xpath->registerNamespace('secdsig', self::XMLDSIGNS);
+            $query = './secdsig:Transforms/secdsig:Transform'
+                .'[@Algorithm="http://www.w3.org/TR/1999/REC-xpath-19991116"]';
+            // Use the registered XML Signature namespace regardless of the reference's prefixes.
+            if ($xpath->evaluate('boolean('.$query.')', $refNode, false)) {
+                throw new Exception('XPath transforms are disabled during reference validation.');
+            }
+        }
         $data = $this->processTransforms($refNode, $dataObject, $includeCommentNodes);
         if (!$this->validateDigest($refNode, $data)) {
             return false;
@@ -543,8 +679,19 @@ class XMLSecurityDSig
 
         if ($dataObject instanceof DOMNode) {
             /* Add this node to the list of validated nodes. */
-            if (! empty($identifier)) {
+            if ($identifier !== null && $identifier !== '') {
+                // A numeric fragment keeps its key even if a whole-document
+                // reference has already used it.
+                if (isset($this->validatedNodes[$identifier]) &&
+                    $this->validatedNodes[$identifier] instanceof DOMDocument) {
+                    $index = $this->nextAvailableValidatedNodeIndex((int) $identifier);
+                    $this->validatedNodes[$index] = $this->validatedNodes[$identifier];
+                }
                 $this->validatedNodes[$identifier] = $dataObject;
+            } elseif (isset($this->validatedNodes[PHP_INT_MAX])) {
+                // PHP cannot append above the maximum integer key.
+                $index = $this->nextAvailableValidatedNodeIndex(PHP_INT_MAX);
+                $this->validatedNodes[$index] = $dataObject;
             } else {
                 $this->validatedNodes[] = $dataObject;
             }
@@ -562,8 +709,8 @@ class XMLSecurityDSig
         if ($uri = $refNode->getAttribute("URI")) {
             $arUrl = parse_url($uri);
             if (empty($arUrl['path'])) {
-                if ($identifier = $arUrl['fragment']) {
-                    return $identifier;
+                if (!empty($arUrl['fragment'])) {
+                    return $arUrl['fragment'];
                 }
             }
         }
@@ -596,28 +743,33 @@ class XMLSecurityDSig
      */
     public function validateReference()
     {
-        $docElem = $this->sigNode->ownerDocument->documentElement;
-        if (! $docElem->isSameNode($this->sigNode)) {
-            if ($this->sigNode->parentNode != null) {
-                $this->sigNode->parentNode->removeChild($this->sigNode);
+        $this->validatedNodes = null;
+        try {
+            $docElem = $this->sigNode->ownerDocument->documentElement;
+            if (! $docElem->isSameNode($this->sigNode)) {
+                if ($this->sigNode->parentNode != null) {
+                    $this->sigNode->parentNode->removeChild($this->sigNode);
+                }
             }
-        }
-        $xpath = $this->getXPathObj();
-        $query = "./secdsig:SignedInfo[1]/secdsig:Reference";
-        $nodeset = $xpath->query($query, $this->sigNode);
-        if ($nodeset->length == 0) {
-            throw new Exception("Reference nodes not found");
-        }
-
-        /* Initialize/reset the list of validated nodes. */
-        $this->validatedNodes = array();
-
-        foreach ($nodeset AS $refNode) {
-            if (! $this->processRefNode($refNode)) {
-                /* Clear the list of validated nodes. */
-                $this->validatedNodes = null;
-                throw new Exception("Reference validation failed");
+            $xpath = $this->getXPathObj();
+            $query = "./secdsig:SignedInfo[1]/secdsig:Reference";
+            $nodeset = $xpath->query($query, $this->sigNode);
+            if ($nodeset->length == 0) {
+                throw new Exception("Reference nodes not found");
             }
+
+            $this->validatedNodes = array();
+            foreach ($nodeset AS $refNode) {
+                if (! $this->processRefNode($refNode)) {
+                    throw new Exception("Reference validation failed");
+                }
+            }
+        } catch (Exception $e) {
+            $this->validatedNodes = null;
+            throw $e;
+        } catch (\Throwable $e) {
+            $this->validatedNodes = null;
+            throw $e;
         }
         return true;
     }
