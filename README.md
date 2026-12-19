@@ -62,6 +62,24 @@ Upgrading from 3.1.x? Also read [Upgrading from 3.1.x to 5.0: stored documents a
 - `decryptNode()` with `$replace = true` and a Type of `XMLSecEnc::Element` or `XMLSecEnc::Content` reports failures that depend on the ciphertext, in the built-in decryption and in the library's XML replacement, with one public exception: `Exception` with the message `XMLSecurityKey::DECRYPTION_FAILURE` ("Failure decrypting Data"). This includes decrypted data that is not well-formed XML or contains a DOCTYPE, which previously threw "Error parsing decrypted XML" or "Decrypted XML must not contain a DOCTYPE". The document is left unchanged. Undoing a partial replacement uses the document's own DOM methods, so a registered node class that also refuses those calls can still leave the document changed. Errors for the key, the algorithm policy, the node to decrypt and the direct RSA-1.5 restriction keep their messages, and exceptions thrown by a custom `decryptData()` implementation propagate unchanged. `$replace = false` is unchanged. This also applies in legacy mode.
 - A reference to the document element by ID (`URI="#id"`) digests only that element and its descendants. Earlier versions, including 3.1.5 and 4.0.2, digested the whole document instead when no processing instruction came before the document element, so a processing instruction after it was part of the digest. The digest therefore differs only for a document element with no processing instruction before it and at least one after it; with a processing instruction before the document element, earlier versions already digested the element alone and both versions agree. Signatures created by earlier versions over that pattern do not verify by default; `enableLegacyMode()` sets `$objDSig->acceptPre5RootElementDigests`, which also accepts the earlier digest. That option affects verification only: signing, including in legacy mode, always uses the new digest, so earlier versions do not verify new signatures over a document with that pattern. In a mixed-version rollout where documents use that pattern, upgrade verifiers before signers. A reference with no URI or `URI=""` still covers the whole document.
 
+### Provisional SLH-DSA raw signature support (5.1 development)
+
+The twelve provisional `XMLSecurityKey::SLH_DSA_*` identifiers select pure
+SLH-DSA raw signing and verification. Their URI values are subject to the 5.1
+URI freeze. Use requires PHP 8.4 or later and a compatible linked OpenSSL 3.5+
+runtime with the necessary provider support; other algorithms retain the PHP
+8.3 library minimum. Load private keys as PKCS#8 and public keys as canonical
+SubjectPublicKeyInfo (PEM or DER), using the appropriate `private` or `public`
+constructor direction. Key material is checked when signing or verifying.
+X.509 and SLH-DSA XML signatures are not yet supported.
+
+The exact provisional identifiers are recognized by `XMLSecurityKey` and
+XML Encryption discovery. They are not supported encryption or key transport
+algorithms. In particular, an EncryptedKey using one of these identifiers is
+rejected as an unsupported transport algorithm even if explicitly allowlisted.
+EncryptedData discovery requires an explicit key algorithm allowance and
+decryption is unsupported. SLH-DSA is not added to any XML signature allowlist.
+
 ### Large SignedInfo
 
 `XMLSecurityDSig` checks SignedInfo before canonicalizing it in `sign()`, `verifyDocument()`, `verify()` and `canonicalizeSignedInfo()`. `$maxSignedInfoNodes` counts SignedInfo itself, every node below it (elements, text including whitespace-only text, comments, CDATA sections and processing instructions) and every ordinary attribute in that subtree. `$maxSignedInfoNamespaces` counts the namespace declarations on the ancestors of SignedInfo, on SignedInfo and on every element below it; a redeclaration of a prefix counts again. A SignedInfo exactly at a limit is accepted and one over is rejected with an `Exception`. The check reads each ancestor and then each node of SignedInfo once, and stops at the element that takes either count over its limit; that element's attribute and declaration names are read in full. A signature with many References can exceed the default node limit (each Reference with two transforms adds about 11 nodes). To sign and verify such signatures, raise the value on both the signer and the verifier, for example `$objDSig->maxSignedInfoNodes = 20000;`; `PHP_INT_MAX` removes a limit. `enableLegacyMode()` does not change either limit. A signer checks the namespace declarations present when `sign()` runs; with `sign($key, $parent)` that includes the parent's ancestors, so a Signature appended to another location later can have more declarations in scope at verification.

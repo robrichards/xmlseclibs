@@ -1,6 +1,8 @@
 <?php
 namespace RobRichards\XMLSecLibs;
 
+use RobRichards\XMLSecLibs\Internal\SLHDSAAlgorithms;
+
 use DOMAttr;
 use DOMDocument;
 use DOMElement;
@@ -1811,6 +1813,9 @@ class XMLSecurityDSig
             $query = "string(./secdsig:SignedInfo/secdsig:SignatureMethod/@Algorithm)";
             $algorithm = $xpath->evaluate($query, $node, false);
             if ($algorithm) {
+                if (SLHDSAAlgorithms::recognizes($algorithm)) {
+                    return null;
+                }
                 try {
                     $objKey = new XMLSecurityKey($algorithm, array('type' => 'public'));
                 } catch (Exception $e) {
@@ -1888,6 +1893,10 @@ class XMLSecurityDSig
 
             if (! in_array($sigMethod, $this->allowedSignatureAlgorithms, true)) {
                 throw new Exception("SignatureMethod algorithm is not allowed: '$sigMethod'");
+            }
+
+            if (SLHDSAAlgorithms::recognizes($sigMethod)) {
+                throw new Exception('SLH-DSA XML signatures are not yet supported');
             }
 
             $query = "./secdsig:SignatureValue";
@@ -2135,6 +2144,9 @@ class XMLSecurityDSig
     {
         // Check before appending a Signature or emitting its SignatureMethod.
         $objKey->assertSignatureKey();
+        if (SLHDSAAlgorithms::recognizes($objKey->getAlgorithm())) {
+            throw new Exception('SLH-DSA XML signatures are not yet supported');
+        }
         if ($this->canonicalMethod === null) {
             throw new Exception('Canonicalization method has not been set');
         }

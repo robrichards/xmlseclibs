@@ -70,22 +70,36 @@ final class SLHDSA
     ) {
     }
 
-    public static function loadPublicKey(string $uri, #[\SensitiveParameter] string $material): self
-    {
+    /**
+     * Report the validation stage separately from the handler's exception class.
+     * The public API distinguishes invalid input from a later native refusal.
+     */
+    public static function loadPublicKey(
+        string $uri,
+        #[\SensitiveParameter] string $material,
+        ?string &$stage = null
+    ): self {
+        $stage = 'input';
         self::requireSupportedPhp();
         SLHDSAAlgorithms::lookup($uri);
 
         $der = str_starts_with($material, "\x30") ? $material : (self::decodePem($material, self::PUBLIC_KEY) ?? '');
         SLHDSAAlgorithms::assertMatches($der, $uri);
 
+        $stage = 'runtime';
         return new self($uri, self::loadPublicHandle($der, $uri, self::PUBLIC_LOAD_ERROR));
     }
 
+    /**
+     * The optional stage distinguishes key identity from ambiguous load failures.
+     */
     public static function loadPrivateKey(
         string $uri,
         #[\SensitiveParameter] string $material,
-        #[\SensitiveParameter] string $passphrase = ''
+        #[\SensitiveParameter] string $passphrase = '',
+        ?string &$stage = null
     ): self {
+        $stage = 'load';
         self::requireSupportedPhp();
         SLHDSAAlgorithms::lookup($uri);
 
@@ -103,7 +117,8 @@ final class SLHDSA
         if (!$key instanceof OpenSSLAsymmetricKey) {
             throw new RuntimeException(self::PRIVATE_LOAD_ERROR);
         }
-        $publicDer = self::exportPublicDer($key, $uri, self::PRIVATE_LOAD_ERROR);
+        $publicDer = self::exportPublicDer($key, $uri, self::PRIVATE_LOAD_ERROR, $stage);
+        $stage = 'load';
         $publicKey = self::loadPublicHandle($publicDer, $uri, self::PRIVATE_LOAD_ERROR);
 
         return new self($uri, $publicKey, $key);
@@ -179,14 +194,28 @@ final class SLHDSA
     private static function exportPublicDer(
         #[\SensitiveParameter] OpenSSLAsymmetricKey $key,
         string $uri,
-        string $error
+        string $error,
+        ?string &$stage = null
     ): string {
         $details = self::callOpenSSL(static fn () => openssl_pkey_get_details($key), $error);
         $der = isset($details['key']) ? self::decodePem($details['key'], self::PUBLIC_KEY) : null;
         if ($der === null) {
             throw new RuntimeException($error);
         }
-        SLHDSAAlgorithms::assertMatches($der, $uri);
+        // Native key types are conclusive for the known non-SLH-DSA families.
+        // Unrecognized types and failed exports remain ambiguous.
+        $stage = 'binding';
+        try {
+            SLHDSAAlgorithms::assertMatches($der, $uri);
+        } catch (UnexpectedValueException $failure) {
+            if (in_array($details['type'] ?? null, [
+                OPENSSL_KEYTYPE_RSA, OPENSSL_KEYTYPE_DSA, OPENSSL_KEYTYPE_DH, OPENSSL_KEYTYPE_EC,
+                OPENSSL_KEYTYPE_X25519, OPENSSL_KEYTYPE_ED25519, OPENSSL_KEYTYPE_X448, OPENSSL_KEYTYPE_ED448,
+            ], true)) {
+                $stage = 'other-family';
+            }
+            throw $failure;
+        }
 
         return $der;
     }

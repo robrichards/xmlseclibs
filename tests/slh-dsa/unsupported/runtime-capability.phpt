@@ -7,6 +7,8 @@ zend.exception_ignore_args=0
 declare(strict_types=1);
 
 use RobRichards\XMLSecLibs\Internal\SLHDSA;
+use RobRichards\XMLSecLibs\XMLSecurityKey;
+use phpseclib3\Exception\NoKeyLoadedException;
 
 require dirname(__DIR__, 3) . '/vendor/autoload.php';
 require dirname(__DIR__) . '/assert-sanitized.php';
@@ -56,6 +58,16 @@ try {
         rejects(RuntimeException::class, 'Unable to load SLH-DSA public key with the current OpenSSL runtime.', $call);
     }
 
+    $public = new XMLSecurityKey($uri, ['type' => 'public']);
+    $public->loadKey($der);
+    rejects(Exception::class, PHP_VERSION_ID < 80400
+        ? 'SLH-DSA requires PHP 8.4 or later'
+        : 'Unable to load SLH-DSA public key with the current OpenSSL runtime',
+        static fn () => $public->verifySignature([], []));
+    if ($public->key !== $der) {
+        throw new RuntimeException('Public material changed after failed use.');
+    }
+
     $fixtures = getenv('SLH_DSA_FIXTURES');
     if ($fixtures === false) {
         throw new RuntimeException('Set SLH_DSA_FIXTURES to the private control directory.');
@@ -70,6 +82,16 @@ try {
         $passphrase = str_starts_with($file, 'encrypted') ? 'xmlseclibs-capability-fixture' : '';
         $failure = rejects(RuntimeException::class, $expected, static fn () => SLHDSA::loadPrivateKey($uri, $material, $passphrase));
         assertSlhDsaSanitized($failure, [$material, $passphrase], 'loadPrivateKey', [1, 2]);
+        $key = new XMLSecurityKey($uri, ['type' => 'private']);
+        $key->loadKey($material);
+        $key->passphrase = $passphrase;
+        rejects(PHP_VERSION_ID < 80400 ? Exception::class : NoKeyLoadedException::class,
+            PHP_VERSION_ID < 80400 ? 'SLH-DSA requires PHP 8.4 or later'
+                : 'Unable to load SLH-DSA private key: check the key, passphrase and OpenSSL runtime',
+            static fn () => $key->signData([]));
+        if ($key->key !== $material || $key->passphrase !== $passphrase) {
+            throw new RuntimeException('Private material changed after failed use.');
+        }
         $currentHandler = set_error_handler($handler, E_WARNING);
         restore_error_handler();
         if ($currentHandler !== $handler) {
