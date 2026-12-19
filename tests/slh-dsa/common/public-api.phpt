@@ -176,6 +176,17 @@ try {
         if ($path !== '' && str_contains($e->getTraceAsString(), $path)) {
             throw new RuntimeException('Unexpected path in trace');
         }
+        foreach ($e->getTrace() as $frame) {
+            foreach ($frame['args'] ?? [] as $argument) {
+                if (is_string($argument) && $path !== '' && str_contains($argument, $path)) {
+                    throw new RuntimeException('Unexpected path in trace argument');
+                }
+            }
+            if (($frame['class'] ?? null) === XMLSecurityKey::class
+                && in_array($frame['function'], ['loadKey', 'readSLHDSAKeyFile'], true)) {
+                same(true, ($frame['args'][0] ?? null) instanceof SensitiveParameterValue);
+            }
+        }
         same($handler, set_error_handler($handler, E_WARNING));
         restore_error_handler();
         same($mask, error_reporting());
