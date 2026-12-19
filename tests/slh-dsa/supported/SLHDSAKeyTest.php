@@ -6,6 +6,8 @@ use PHPUnit\Framework\TestCase;
 use RobRichards\XMLSecLibs\Internal\SLHDSA;
 use RobRichards\XMLSecLibs\Internal\SLHDSAAlgorithms;
 use RobRichards\XMLSecLibs\XMLSecurityDSig;
+use RobRichards\XMLSecLibs\XMLSecurityKey;
+use phpseclib3\Exception\NoKeyLoadedException;
 
 require_once dirname(__DIR__, 3) . '/vendor/autoload.php';
 require_once dirname(__DIR__) . '/assert-sanitized.php';
@@ -58,6 +60,25 @@ final class SLHDSAKeyTest extends TestCase
 
             $publicPem = file_get_contents($dir . '/public.pem');
             $publicDer = file_get_contents($dir . '/public.der');
+
+            $publicApi = new XMLSecurityKey($uri, ['type' => 'public']);
+            $publicApi->loadKey($dir . '/public.der', true);
+            $publicPemApi = new XMLSecurityKey($uri, ['type' => 'public']);
+            $publicPemApi->loadKey($publicPem);
+            $publicPemApi->passphrase = new stdClass();
+            $this->openssl($dir, ['req', '-new', '-x509', '-key', 'private.pem', '-subj',
+                '/CN=Disposable SLH-DSA test certificate', '-days', '1', '-out', 'certificate.pem']);
+            $this->openssl($dir, ['x509', '-in', 'certificate.pem', '-outform', 'DER', '-out', 'certificate.der']);
+            $certificatePem = file_get_contents($dir . '/certificate.pem');
+            $certificateDer = file_get_contents($dir . '/certificate.der');
+            foreach ([$publicDer, $publicPem, base64_encode($publicDer),
+                $certificatePem, $certificateDer, base64_encode($certificateDer)] as $material) {
+                self::assertSecretRejection($material);
+            }
+            $publicApi->loadKey(base64_encode($publicDer));
+            self::expectPublicFailure(Exception::class, 'Invalid SLH-DSA public key',
+                fn () => $publicApi->verifySignature([], []));
+            $publicApi->loadKey($publicDer);
             $loadNanoseconds = 0;
             $start = hrtime(true);
             $public = SLHDSA::loadPublicKey($uri, $publicDer);
@@ -76,6 +97,10 @@ final class SLHDSAKeyTest extends TestCase
             $otherUris = [self::URI_PREFIX . "$otherFamily-$variant", self::URI_PREFIX . "$family-$level$otherSpeed"];
             foreach ($otherUris as $otherUri) {
                 self::expectFailure(DomainException::class, static fn () => SLHDSA::loadPublicKey($otherUri, $publicDer));
+                $wrong = new XMLSecurityKey($otherUri, ['type' => 'public']);
+                $wrong->loadKey($publicDer);
+                self::expectPublicFailure(Exception::class, 'SLH-DSA key does not match the configured algorithm',
+                    fn () => $wrong->verifySignature([], []));
             }
             foreach (['128', '192', '256'] as $otherLevel) {
                 if ($otherLevel !== $level) {
@@ -98,6 +123,36 @@ final class SLHDSAKeyTest extends TestCase
                     self::expectFailure(DomainException::class,
                         static fn () => SLHDSA::loadPrivateKey($otherUri, $material, $passphrase));
                 }
+                self::assertSecretRejection($material);
+                if (str_ends_with($file, '.der')) {
+                    self::assertSecretRejection(base64_encode($material));
+                }
+                $privateApi = new XMLSecurityKey($uri, ['type' => 'private']);
+                $privateApi->loadKey($dir . '/' . $file, true);
+                $privateApi->passphrase = $passphrase;
+                foreach ($otherUris as $otherUri) {
+                    $wrong = new XMLSecurityKey($otherUri, ['type' => 'private']);
+                    $wrong->key = $material;
+                    $wrong->passphrase = $passphrase;
+                    self::expectPublicFailure(Exception::class, 'SLH-DSA key does not match the configured algorithm',
+                        fn () => $wrong->signData([]));
+                }
+                if ($passphrase !== '') {
+                    $privateApi->passphrase = self::WRONG_PASSPHRASE;
+                    self::expectPublicFailure(NoKeyLoadedException::class,
+                        'Unable to load SLH-DSA private key: check the key, passphrase and OpenSSL runtime',
+                        fn () => $privateApi->signData([]));
+                    $privateApi->passphrase = $passphrase;
+                }
+                $publicSignature = $privateApi->signData(self::MESSAGE);
+                self::assertSame($algorithm['signatureBytes'], strlen($publicSignature));
+                self::assertSame(1, $publicApi->verifySignature(self::MESSAGE, $publicSignature));
+                self::assertSame(1, $publicPemApi->verifySignature(self::MESSAGE, $publicSignature));
+                self::assertSame(0, $publicApi->verifySignature('different', $publicSignature));
+                self::assertSame(0, $publicApi->verifySignature(self::MESSAGE, substr($publicSignature, 1)));
+                self::assertSame(0, $publicApi->verifySignature(self::MESSAGE, 123));
+                self::expectPublicFailure(TypeError::class, 'SLH-DSA signature must be a string',
+                    fn () => $publicApi->verifySignature(self::MESSAGE, new stdClass()));
                 $start = hrtime(true);
                 $private = SLHDSA::loadPrivateKey($uri, $material, $passphrase);
                 $loadNanoseconds += hrtime(true) - $start;
@@ -340,6 +395,145 @@ final class SLHDSAKeyTest extends TestCase
             self::assertIsString(openssl_error_string());
             while (openssl_error_string() !== false) {}
         });
+    }
+
+    public function testPublicConversionsAndRetry(): void
+    {
+        $this->withFixture(function (string $dir, string $uri): void {
+            $signer = new XMLSecurityKey($uri, ['type' => 'private']);
+            $verifier = new XMLSecurityKey($uri, ['type' => 'public']);
+            $signer->loadKey($dir . '/private.pem', true);
+            $verifier->loadKey($dir . '/public.pem', true);
+            $savedKey = $signer->key;
+            $password = 'disposable-trace-passphrase';
+            $signer->passphrase = new class($signer, $password) {
+                public int $calls = 0;
+                public function __construct(private XMLSecurityKey $key, private string $password) {}
+                public function __toString(): string {
+                    ++$this->calls;
+                    $this->key->key = 'replacement';
+                    return $this->password;
+                }
+            };
+            $converter = new class($signer) {
+                public int $calls = 0;
+                public function __construct(private XMLSecurityKey $key) {}
+                public function __toString(): string {
+                    ++$this->calls;
+                    $this->key->type = XMLSecurityKey::RSA_SHA256;
+                    return 'converted';
+                }
+            };
+            $signature = $signer->signData($converter);
+            self::assertSame(1, $signer->passphrase->calls);
+            self::assertSame(1, $converter->calls);
+            self::assertSame(1, $verifier->verifySignature('converted', $signature));
+            self::assertSame('replacement', $signer->key);
+            $signer->type = $uri;
+            $signer->passphrase = $password;
+            self::expectPublicFailure(NoKeyLoadedException::class,
+                'Unable to load SLH-DSA private key: check the key, passphrase and OpenSSL runtime',
+                fn () => $signer->signData('converted'));
+            $signer->loadKey($savedKey);
+            foreach ([null, false, true, 123, 1.25, ''] as $value) {
+                $signature = $signer->signData($value);
+                self::assertSame(1, $verifier->verifySignature((string) $value, $signature));
+            }
+
+            $ignore = ini_set('zend.exception_ignore_args', '0');
+            try {
+                foreach ([Exception::class, Error::class] as $kind) {
+                    $throwing = new class($kind) {
+                        public ?Throwable $failure = null;
+                        public function __construct(private string $kind) {}
+                        public function __toString(): string {
+                            $this->failure = new ($this->kind)('caller converter', 27, new RuntimeException('caller chain'));
+                            throw $this->failure;
+                        }
+                    };
+                    $delegate = new XMLSecurityDSig();
+                    foreach ([fn () => $signer->signData($throwing),
+                        fn () => $verifier->verifySignature($throwing, []),
+                        fn () => $delegate->signData($signer, $throwing)] as $operation) {
+                        try {
+                            $operation();
+                            self::fail('Expected caller converter throwable');
+                        } catch (Throwable $failure) {
+                            self::assertSame($throwing->failure, $failure);
+                            self::assertSame($kind, get_class($failure));
+                            self::assertSame(27, $failure->getCode());
+                            self::assertSame('caller converter', $failure->getMessage());
+                            self::assertSame('caller chain', $failure->getPrevious()->getMessage());
+                            foreach ($failure->getTrace() as $frame) {
+                                foreach ($frame['args'] ?? [] as $arg) {
+                                    if (is_string($arg)) {
+                                        self::assertStringNotContainsString($password, $arg);
+                                        self::assertStringNotContainsString($savedKey, $arg);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    $signer->passphrase = $throwing;
+                    $failure = self::expectPublicFailure(NoKeyLoadedException::class,
+                        'Unable to load SLH-DSA private key: check the key, passphrase and OpenSSL runtime',
+                        fn () => $signer->signData('x'));
+                    self::assertNotSame($throwing->failure, $failure);
+                    $signer->passphrase = $password;
+                }
+            } finally {
+                ini_set('zend.exception_ignore_args', $ignore);
+            }
+            $signer->passphrase = [];
+            self::expectPublicFailure(TypeError::class, 'SLH-DSA private key passphrase must be convertible to a string',
+                fn () => $signer->signData([]));
+            $signer->passphrase = '';
+            self::expectPublicFailure(TypeError::class, 'SLH-DSA data must be convertible to a string',
+                fn () => $signer->signData([]));
+            self::expectPublicFailure(TypeError::class, 'SLH-DSA data must be convertible to a string',
+                fn () => $verifier->verifySignature([], []));
+            foreach ([OPENSSL_KEYTYPE_RSA, OPENSSL_KEYTYPE_EC] as $type) {
+                $native = openssl_pkey_new(['private_key_type' => $type, 'private_key_bits' => 2048, 'curve_name' => 'prime256v1']);
+                self::assertTrue(openssl_pkey_export($native, $pem));
+                $signer->loadKey($pem);
+                self::expectPublicFailure(Exception::class, 'Expected an SLH-DSA private key',
+                    fn () => $signer->signData('x'));
+                $verifier->loadKey(openssl_pkey_get_details($native)['key']);
+                self::expectPublicFailure(Exception::class, 'Invalid SLH-DSA public key',
+                    fn () => $verifier->verifySignature('x', ''));
+            }
+        });
+    }
+
+    private static function assertSecretRejection(#[\SensitiveParameter] string $material): void
+    {
+        foreach ([
+            XMLSecurityKey::HMAC_SHA1, XMLSecurityKey::TRIPLEDES_CBC,
+            XMLSecurityKey::AES128_CBC, XMLSecurityKey::AES192_CBC, XMLSecurityKey::AES256_CBC,
+            XMLSecurityKey::AES128_GCM, XMLSecurityKey::AES192_GCM, XMLSecurityKey::AES256_GCM,
+        ] as $algorithm) {
+            $key = new XMLSecurityKey($algorithm);
+            $message = $algorithm === XMLSecurityKey::HMAC_SHA1
+                ? 'Asymmetric key material cannot be used as an HMAC key'
+                : 'Asymmetric key material cannot be used as a symmetric key';
+            self::expectPublicFailure(Exception::class, $message, fn () => $key->loadKey($material));
+            if ($algorithm === XMLSecurityKey::HMAC_SHA1) {
+                $key->key = $material;
+                self::expectPublicFailure(Exception::class, $message, fn () => $key->signData('x'));
+                self::expectPublicFailure(Exception::class, $message, fn () => $key->verifySignature('x', ''));
+            }
+        }
+    }
+
+    private static function expectPublicFailure(
+        string $class,
+        string $message,
+        #[\SensitiveParameter] callable $operation
+    ): Throwable {
+        $failure = self::expectFailure($class, $operation);
+        self::assertSame($message, $failure->getMessage());
+        self::assertSame(0, $failure->getCode());
+        return $failure;
     }
 
     private function withFixture(callable $operation): void
