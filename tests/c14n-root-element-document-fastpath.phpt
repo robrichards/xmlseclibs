@@ -33,7 +33,6 @@ function checkCase($label, $xml, $method, $expectedPath, $prefixList = null, $ar
     $dsig = new ExposedCanonicalizeDSig();
     if ($pre5) {
         $prop = new ReflectionProperty(XMLSecurityDSig::class, 'canonicalizeRootElementAsDocument');
-        $prop->setAccessible(true);
         $prop->setValue($dsig, true);
     }
 
