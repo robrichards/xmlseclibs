@@ -2,6 +2,7 @@
 
 namespace RobRichards\XMLSecLibs\Internal;
 
+use DomainException;
 use InvalidArgumentException;
 use OpenSSLAsymmetricKey;
 use RuntimeException;
@@ -70,8 +71,13 @@ final class SLHDSA
     ) {
     }
 
-    public static function loadPublicKey(string $uri, #[\SensitiveParameter] string $material): self
-    {
+    /**
+     * Validate input before loading via OpenSSL; runtime failures throw RuntimeException.
+     */
+    public static function loadPublicKey(
+        string $uri,
+        #[\SensitiveParameter] string $material
+    ): self {
         self::requireSupportedPhp();
         SLHDSAAlgorithms::lookup($uri);
 
@@ -81,6 +87,9 @@ final class SLHDSA
         return new self($uri, self::loadPublicHandle($der, $uri, self::PUBLIC_LOAD_ERROR));
     }
 
+    /**
+     * Runtime and ambiguous export failures throw RuntimeException.
+     */
     public static function loadPrivateKey(
         string $uri,
         #[\SensitiveParameter] string $material,
@@ -169,8 +178,13 @@ final class SLHDSA
         if (!$key instanceof OpenSSLAsymmetricKey) {
             throw new RuntimeException($error);
         }
-        if (self::exportPublicDer($key, $uri, $error) !== $der) {
-            throw new UnexpectedValueException('SLH-DSA public key export differs from the input.');
+        try {
+            $exported = self::exportPublicDer($key, $uri, $error);
+        } catch (DomainException|UnexpectedValueException $failure) {
+            throw new RuntimeException($failure->getMessage());
+        }
+        if ($exported !== $der) {
+            throw new RuntimeException('SLH-DSA public key export differs from the input.');
         }
 
         return $key;
@@ -186,7 +200,19 @@ final class SLHDSA
         if ($der === null) {
             throw new RuntimeException($error);
         }
-        SLHDSAAlgorithms::assertMatches($der, $uri);
+        try {
+            SLHDSAAlgorithms::assertMatches($der, $uri);
+        } catch (UnexpectedValueException $failure) {
+            // Native key types are conclusive for the known non-SLH-DSA families.
+            // Unrecognized types remain ambiguous.
+            if (in_array($details['type'] ?? null, [
+                OPENSSL_KEYTYPE_RSA, OPENSSL_KEYTYPE_DSA, OPENSSL_KEYTYPE_DH, OPENSSL_KEYTYPE_EC,
+                OPENSSL_KEYTYPE_X25519, OPENSSL_KEYTYPE_ED25519, OPENSSL_KEYTYPE_X448, OPENSSL_KEYTYPE_ED448,
+            ], true)) {
+                throw $failure;
+            }
+            throw new RuntimeException($error);
+        }
 
         return $der;
     }

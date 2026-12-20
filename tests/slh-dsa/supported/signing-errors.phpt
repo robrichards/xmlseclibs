@@ -50,6 +50,7 @@ namespace RobRichards\XMLSecLibs\Internal {
 
 namespace {
     use RobRichards\XMLSecLibs\Internal\SLHDSA;
+    use RobRichards\XMLSecLibs\XMLSecurityKey;
 
     require dirname(__DIR__, 3) . '/vendor/autoload.php';
     require dirname(__DIR__) . '/assert-sanitized.php';
@@ -158,6 +159,47 @@ namespace {
         }
     } finally {
         restore_error_handler();
+    }
+    $publicApi = new XMLSecurityKey($uri, ['type' => 'public']);
+    $publicApi->loadKey(openssl_pkey_get_details(openssl_pkey_get_private($pem))['key']);
+    $privateApi = new XMLSecurityKey($uri, ['type' => 'private']);
+    $privateApi->loadKey($pem);
+
+    $expectPublicError = static function (string $message, #[\SensitiveParameter] callable $operation): void {
+        try {
+            $operation();
+        } catch (Throwable $e) {
+            if (get_class($e) !== Exception::class || $e->getMessage() !== $message
+                || $e->getCode() !== 0 || $e->getPrevious() !== null) {
+                throw new LogicException('Unexpected public processing exception.');
+            }
+            return;
+        }
+        throw new LogicException('Expected public processing exception.');
+    };
+    foreach (['warning', 'exception', 'short', 'long'] as $signMode) {
+        $expectPublicError('Unable to sign data with SLH-DSA', static fn () => $privateApi->signData($message));
+    }
+    $signMode = 'native';
+    foreach (['invalid', ...$verificationErrors] as $verifyMode) {
+        $expectPublicError('Unable to sign data with SLH-DSA', static fn () => $privateApi->signData($message));
+    }
+    foreach ($verificationErrors as $verifyMode) {
+        $expectPublicError('Cannot verify signature: SLH-DSA verification could not be completed',
+            static fn () => $publicApi->verifySignature($message, $signature));
+    }
+    $verifyMode = 'invalid';
+    if ($publicApi->verifySignature($message, $signature) !== 0) {
+        throw new LogicException('Expected integer zero for public mismatch.');
+    }
+    $verifyMode = 'exception';
+    $before = $verifyCalls;
+    if ($publicApi->verifySignature($message, substr($signature, 1)) !== 0 || $verifyCalls !== $before) {
+        throw new LogicException('Unexpected native verification for wrong-length signature.');
+    }
+    $verifyMode = 'native';
+    if ($publicApi->verifySignature($message, $signature) !== 1) {
+        throw new LogicException('Public API retry failed.');
     }
     echo "Simulated signing and verification results handled; native operations still work\n";
 }

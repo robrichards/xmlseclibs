@@ -4,6 +4,8 @@ namespace RobRichards\XMLSecLibs;
 use DOMElement;
 use Exception;
 use RobRichards\XMLSecLibs\Internal\KeyTransportAlgorithms;
+use RobRichards\XMLSecLibs\Internal\SLHDSA;
+use RobRichards\XMLSecLibs\Internal\SLHDSAAlgorithms;
 use phpseclib3\Crypt\AES;
 use phpseclib3\Crypt\Common\AsymmetricKey;
 use phpseclib3\Crypt\DSA;
@@ -84,6 +86,19 @@ class XMLSecurityKey
     const ECDSA_SHA512 = 'http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha512';
     const HMAC_SHA1 = 'http://www.w3.org/2000/09/xmldsig#hmac-sha1';
     const RSA_SHA256_MGF1 = 'http://www.w3.org/2007/05/xmldsig-more#sha256-rsa-MGF1';
+    /** Provisional XML signature URIs. Its value is subject to the xmlseclibs 5.1 URI freeze. */
+    const SLH_DSA_SHA2_128S = 'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-sha2-128s';
+    const SLH_DSA_SHA2_128F = 'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-sha2-128f';
+    const SLH_DSA_SHA2_192S = 'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-sha2-192s';
+    const SLH_DSA_SHA2_192F = 'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-sha2-192f';
+    const SLH_DSA_SHA2_256S = 'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-sha2-256s';
+    const SLH_DSA_SHA2_256F = 'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-sha2-256f';
+    const SLH_DSA_SHAKE_128S = 'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-shake-128s';
+    const SLH_DSA_SHAKE_128F = 'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-shake-128f';
+    const SLH_DSA_SHAKE_192S = 'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-shake-192s';
+    const SLH_DSA_SHAKE_192F = 'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-shake-192f';
+    const SLH_DSA_SHAKE_256S = 'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-shake-256s';
+    const SLH_DSA_SHAKE_256F = 'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-shake-256f';
     const AUTHTAG_LENGTH = 16;
 
     /**
@@ -251,6 +266,18 @@ class XMLSecurityKey
      */
     public function __construct($type, $params=null)
     {
+        if (SLHDSAAlgorithms::recognizes($type)) {
+            if (! is_array($params) || ! in_array($params['type'] ?? null, ['private', 'public'], true)) {
+                throw new Exception('Certificate "type" (private/public) must be passed via parameters');
+            }
+            $this->cryptParams = [
+                'library' => 'slh-dsa',
+                'method' => $type,
+                'type' => $params['type'],
+            ];
+            $this->type = $type;
+            return;
+        }
         switch ($type) {
             case (self::TRIPLEDES_CBC):
                 $this->cryptParams['library'] = 'phpseclib';
@@ -656,6 +683,19 @@ class XMLSecurityKey
      */
     public function loadKey(#[\SensitiveParameter] $key, $isFile=false, $isCert = false): void
     {
+        if ($this->isSLHDSA()) {
+            if (! is_string($key)) {
+                throw new \TypeError('SLH-DSA key material or file path must be a string');
+            }
+            if ($isCert) {
+                throw new Exception('X.509 certificates are not yet supported for SLH-DSA keys');
+            }
+            $loadedKey = $isFile ? self::readSLHDSAKeyFile($key) : $key;
+            $this->key = $loadedKey;
+            $this->x509Certificate = null;
+            $this->X509Thumbprint = null;
+            return;
+        }
         if ($isFile) {
             $fileContents = file_get_contents($key);
             if ($fileContents === false) {
@@ -733,6 +773,22 @@ class XMLSecurityKey
         $this->key = $loadedKey;
         $this->x509Certificate = $certificate;
         $this->X509Thumbprint = $thumbprint;
+    }
+
+    private static function readSLHDSAKeyFile(#[\SensitiveParameter] string $path): string
+    {
+        set_error_handler(static fn () => true, E_WARNING);
+        try {
+            $contents = file_get_contents($path);
+        } catch (\Throwable) {
+            throw new Exception('Unable to read key from file');
+        } finally {
+            restore_error_handler();
+        }
+        if ($contents === false) {
+            throw new Exception('Unable to read key from file');
+        }
+        return $contents;
     }
 
     /**
@@ -1256,6 +1312,9 @@ class XMLSecurityKey
      */
     public function encryptData(#[\SensitiveParameter] $data)
     {
+        if ($this->isSLHDSA()) {
+            throw new Exception('Unsupported key type for encryption');
+        }
         if (($this->cryptParams['library'] ?? null) !== 'phpseclib') {
             return null;
         }
@@ -1380,6 +1439,9 @@ class XMLSecurityKey
      */
     public function decryptData($data)
     {
+        if ($this->isSLHDSA()) {
+            throw new Exception('Unsupported key type for decryption');
+        }
         if ($this->decryptionContext === self::CONTEXT_DIRECT_DATA && $this->getAlgorithm() === self::RSA_1_5) {
             throw new Exception(
                 self::DIRECT_RSA15_DECRYPTION_UNSUPPORTED
@@ -1488,6 +1550,12 @@ class XMLSecurityKey
     public function assertSignatureKey(): void
     {
         $algorithm = $this->getAlgorithm();
+        if ($this->isSLHDSA()) {
+            if (($this->type ?? null) !== $this->cryptParams['method']) {
+                throw new Exception('SLH-DSA key type does not match the configured algorithm');
+            }
+            return;
+        }
         if ($this->type === $algorithm && in_array($algorithm, [
             self::RSA_SHA1,
             self::RSA_SHA256,
@@ -1517,6 +1585,9 @@ class XMLSecurityKey
     public function signData($data)
     {
         $this->assertSignatureKey();
+        if ($this->isSLHDSA()) {
+            return $this->signSLHDSA($data);
+        }
         if (! is_string($this->key)) {
             throw new Exception('Key is not loaded');
         }
@@ -1576,6 +1647,9 @@ class XMLSecurityKey
         } catch (Exception $e) {
             return 0;
         }
+        if ($this->isSLHDSA()) {
+            return $this->verifySLHDSA($data, $signature);
+        }
         switch ($this->cryptParams['library'] ?? null) {
             case 'phpseclib':
                 if (! is_string($this->key)) {
@@ -1628,6 +1702,113 @@ class XMLSecurityKey
                 return hash_equals($expectedSignature, $signature) ? 1 : 0;
         }
         throw new Exception('Unsupported key type for verification');
+    }
+
+    private function isSLHDSA(): bool
+    {
+        return ($this->cryptParams['library'] ?? null) === 'slh-dsa';
+    }
+
+    private static function requireSLHDSAPhp(): void
+    {
+        if (PHP_VERSION_ID < 80400) {
+            throw new Exception('SLH-DSA requires PHP 8.4 or later');
+        }
+    }
+
+    private static function isSLHDSAConvertible(#[\SensitiveParameter] $value): bool
+    {
+        return $value === null || is_scalar($value) || $value instanceof \Stringable;
+    }
+
+    private static function convertSLHDSAData(#[\SensitiveParameter] $data): string
+    {
+        if (! self::isSLHDSAConvertible($data)) {
+            throw new \TypeError('SLH-DSA data must be convertible to a string');
+        }
+        return (string) $data;
+    }
+
+    private function signSLHDSA(#[\SensitiveParameter] $data): string
+    {
+        $material = $this->key ?? null;
+        if (! is_string($material)) {
+            throw new Exception('Key is not loaded');
+        }
+        if ($this->cryptParams['type'] !== 'private') {
+            throw new Exception('Expected an SLH-DSA private key');
+        }
+        self::requireSLHDSAPhp();
+        $passphrase = $this->passphrase ?? '';
+        if (! self::isSLHDSAConvertible($passphrase)) {
+            throw new \TypeError('SLH-DSA private key passphrase must be convertible to a string');
+        }
+        try {
+            $password = (string) $passphrase;
+        } catch (\Throwable) {
+            throw new NoKeyLoadedException('Unable to load SLH-DSA private key: check the key, passphrase and OpenSSL runtime');
+        }
+        $handler = self::loadSLHDSAPrivate($this->cryptParams['method'], $material, $password);
+        $message = self::convertSLHDSAData($data);
+        try {
+            return $handler->sign($message);
+        } catch (\Throwable) {
+            throw new Exception('Unable to sign data with SLH-DSA');
+        }
+    }
+
+    private static function loadSLHDSAPrivate(
+        string $uri,
+        #[\SensitiveParameter] string $material,
+        #[\SensitiveParameter] string $passphrase
+    ): SLHDSA {
+        try {
+            return SLHDSA::loadPrivateKey($uri, $material, $passphrase);
+        } catch (\DomainException) {
+            throw new Exception('SLH-DSA key does not match the configured algorithm');
+        } catch (\UnexpectedValueException) {
+            throw new Exception('Expected an SLH-DSA private key');
+        } catch (\Throwable) {
+            throw new NoKeyLoadedException('Unable to load SLH-DSA private key: check the key, passphrase and OpenSSL runtime');
+        }
+    }
+
+    private static function loadSLHDSAPublic(string $uri, #[\SensitiveParameter] string $material): SLHDSA
+    {
+        try {
+            return SLHDSA::loadPublicKey($uri, $material);
+        } catch (\DomainException) {
+            throw new Exception('SLH-DSA key does not match the configured algorithm');
+        } catch (\InvalidArgumentException|\UnexpectedValueException) {
+            throw new Exception('Invalid SLH-DSA public key');
+        } catch (\Throwable) {
+            throw new Exception('Unable to load SLH-DSA public key with the current OpenSSL runtime');
+        }
+    }
+
+    private function verifySLHDSA(#[\SensitiveParameter] $data, #[\SensitiveParameter] $signature): int
+    {
+        $material = $this->key ?? null;
+        if (! is_string($material)) {
+            throw new Exception('Cannot verify signature: no key has been loaded');
+        }
+        if ($this->cryptParams['type'] !== 'public') {
+            throw new Exception('Cannot verify signature: the key is not an SLH-DSA public key');
+        }
+        self::requireSLHDSAPhp();
+        $handler = self::loadSLHDSAPublic($this->cryptParams['method'], $material);
+        $message = self::convertSLHDSAData($data);
+        if (! is_string($signature)) {
+            if ($signature === null || is_scalar($signature)) {
+                return 0;
+            }
+            throw new \TypeError('SLH-DSA signature must be a string');
+        }
+        try {
+            return $handler->verify($message, $signature);
+        } catch (\Throwable) {
+            throw new Exception('Cannot verify signature: SLH-DSA verification could not be completed');
+        }
     }
 
     /**

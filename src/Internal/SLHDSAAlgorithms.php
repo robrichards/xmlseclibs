@@ -77,6 +77,12 @@ final class SLHDSAAlgorithms
     {
     }
 
+    /** Whether a value is one of the exact provisional algorithm URIs. */
+    public static function recognizes(mixed $uri): bool
+    {
+        return is_string($uri) && isset(self::ALGORITHMS[$uri]);
+    }
+
     /**
      * @return array{uri: string, opensslName: string, oid: string, publicKeyBytes: int, signatureBytes: int, spkiBytes: int}
      * @throws InvalidArgumentException For an unknown algorithm URI.
