@@ -86,29 +86,18 @@ class XMLSecurityKey
     const ECDSA_SHA512 = 'http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha512';
     const HMAC_SHA1 = 'http://www.w3.org/2000/09/xmldsig#hmac-sha1';
     const RSA_SHA256_MGF1 = 'http://www.w3.org/2007/05/xmldsig-more#sha256-rsa-MGF1';
-    /** Provisional XML signature URI. Its value is subject to the xmlseclibs 5.1 URI freeze. */
+    /** Provisional XML signature URIs. Its value is subject to the xmlseclibs 5.1 URI freeze. */
     const SLH_DSA_SHA2_128S = 'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-sha2-128s';
-    /** Provisional XML signature URI. Its value is subject to the xmlseclibs 5.1 URI freeze. */
     const SLH_DSA_SHA2_128F = 'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-sha2-128f';
-    /** Provisional XML signature URI. Its value is subject to the xmlseclibs 5.1 URI freeze. */
     const SLH_DSA_SHA2_192S = 'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-sha2-192s';
-    /** Provisional XML signature URI. Its value is subject to the xmlseclibs 5.1 URI freeze. */
     const SLH_DSA_SHA2_192F = 'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-sha2-192f';
-    /** Provisional XML signature URI. Its value is subject to the xmlseclibs 5.1 URI freeze. */
     const SLH_DSA_SHA2_256S = 'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-sha2-256s';
-    /** Provisional XML signature URI. Its value is subject to the xmlseclibs 5.1 URI freeze. */
     const SLH_DSA_SHA2_256F = 'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-sha2-256f';
-    /** Provisional XML signature URI. Its value is subject to the xmlseclibs 5.1 URI freeze. */
     const SLH_DSA_SHAKE_128S = 'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-shake-128s';
-    /** Provisional XML signature URI. Its value is subject to the xmlseclibs 5.1 URI freeze. */
     const SLH_DSA_SHAKE_128F = 'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-shake-128f';
-    /** Provisional XML signature URI. Its value is subject to the xmlseclibs 5.1 URI freeze. */
     const SLH_DSA_SHAKE_192S = 'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-shake-192s';
-    /** Provisional XML signature URI. Its value is subject to the xmlseclibs 5.1 URI freeze. */
     const SLH_DSA_SHAKE_192F = 'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-shake-192f';
-    /** Provisional XML signature URI. Its value is subject to the xmlseclibs 5.1 URI freeze. */
     const SLH_DSA_SHAKE_256S = 'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-shake-256s';
-    /** Provisional XML signature URI. Its value is subject to the xmlseclibs 5.1 URI freeze. */
     const SLH_DSA_SHAKE_256F = 'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-shake-256f';
     const AUTHTAG_LENGTH = 16;
 
