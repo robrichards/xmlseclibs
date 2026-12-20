@@ -1762,32 +1762,26 @@ class XMLSecurityKey
         #[\SensitiveParameter] string $material,
         #[\SensitiveParameter] string $passphrase
     ): SLHDSA {
-        $stage = null;
         try {
-            return SLHDSA::loadPrivateKey($uri, $material, $passphrase, $stage);
-        } catch (\Throwable $failure) {
-            if ($stage === 'binding' && $failure instanceof \DomainException) {
-                throw new Exception('SLH-DSA key does not match the configured algorithm');
-            }
-            if ($stage === 'other-family') {
-                throw new Exception('Expected an SLH-DSA private key');
-            }
+            return SLHDSA::loadPrivateKey($uri, $material, $passphrase);
+        } catch (\DomainException) {
+            throw new Exception('SLH-DSA key does not match the configured algorithm');
+        } catch (\UnexpectedValueException) {
+            throw new Exception('Expected an SLH-DSA private key');
+        } catch (\Throwable) {
             throw new NoKeyLoadedException('Unable to load SLH-DSA private key: check the key, passphrase and OpenSSL runtime');
         }
     }
 
     private static function loadSLHDSAPublic(string $uri, #[\SensitiveParameter] string $material): SLHDSA
     {
-        $stage = null;
         try {
-            return SLHDSA::loadPublicKey($uri, $material, $stage);
-        } catch (\Throwable $failure) {
-            if ($stage === 'input') {
-                if ($failure instanceof \DomainException) {
-                    throw new Exception('SLH-DSA key does not match the configured algorithm');
-                }
-                throw new Exception('Invalid SLH-DSA public key');
-            }
+            return SLHDSA::loadPublicKey($uri, $material);
+        } catch (\DomainException) {
+            throw new Exception('SLH-DSA key does not match the configured algorithm');
+        } catch (\InvalidArgumentException|\UnexpectedValueException) {
+            throw new Exception('Invalid SLH-DSA public key');
+        } catch (\Throwable) {
             throw new Exception('Unable to load SLH-DSA public key with the current OpenSSL runtime');
         }
     }
