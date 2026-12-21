@@ -3,6 +3,10 @@ xmlseclibs.php
 Unreleased, 5.0.1
 Requirements:
 - Requires phpseclib 3.x (3.0.59 or later; 5.0.0 required 3.0.58 or later).
+Bug Fixes:
+- XMLSecurityDSig::canonicalizeData() again uses DOMDocument::C14N() for the
+  document element when the output matches DOMElement::C14N(), restoring
+  previous performance for root-element references by ID.
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 09, Dec 2026, 5.0.0
 Bug Fixes:
