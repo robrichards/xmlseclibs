@@ -1,10 +1,10 @@
 --TEST--
 RSA verification honors a later phpseclib DER-only format policy for certificate and public-key PEMs
 --DESCRIPTION--
-A successful RSA verification must not keep accepting the same PEM bytes
-after phpseclib is switched to DER-only. The later call must raise the same
-exception as a new key object loaded after that policy change. Restoring
-the default format policy must allow verification of the same bytes again.
+Verify with the same key object before and after switching to DER-only.
+Under DER-only, the reused object and a fresh object must raise the same
+key-loading exception. After restoring the default policy, the original
+object must verify successfully again.
 The test covers a certificate PEM and the public key exported from it.
 --FILE--
 <?php
@@ -24,17 +24,17 @@ function setFormatPolicy($derOnly)
     }
 }
 
-function verifyPem($pem, $data, $signature)
+function keyForPem($pem)
 {
     $key = new XMLSecurityKey(XMLSecurityKey::RSA_SHA256, array('type' => 'public'));
     $key->loadKey($pem);
-    return $key->verifySignature($data, $signature);
+    return $key;
 }
 
-function captureVerify($pem, $data, $signature)
+function captureVerify(XMLSecurityKey $key, $data, $signature)
 {
     try {
-        return array('result' => verifyPem($pem, $data, $signature));
+        return array('result' => $key->verifySignature($data, $signature));
     } catch (Exception $e) {
         return array(
             'class' => get_class($e),
@@ -65,18 +65,19 @@ $forms = array(
 try {
     foreach ($forms as $label => $pem) {
         setFormatPolicy(false);
-        $warm = captureVerify($pem, $data, $signature);
+        $key = keyForPem($pem);
+        $warm = captureVerify($key, $data, $signature);
         echo $label, " default: ", isset($warm['result']) ? var_export($warm['result'], true) : 'exception', "\n";
 
         setFormatPolicy(true);
-        $afterWarm = captureVerify($pem, $data, $signature);
-        $uncached = captureVerify($pem, $data, $signature);
-        $same = ($afterWarm === $uncached) ? 'yes' : 'no';
+        $afterWarm = captureVerify($key, $data, $signature);
+        $fresh = captureVerify(keyForPem($pem), $data, $signature);
+        $same = ($afterWarm === $fresh) ? 'yes' : 'no';
         echo $label, " der-only: ", isset($afterWarm['class']) ? $afterWarm['class'] . ': ' . $afterWarm['message'] : 'result', "\n";
         echo $label, " der-only matches new key: ", $same, "\n";
 
         setFormatPolicy(false);
-        $restored = captureVerify($pem, $data, $signature);
+        $restored = captureVerify($key, $data, $signature);
         echo $label, " restored: ", isset($restored['result']) ? var_export($restored['result'], true) : 'exception', "\n";
     }
 } finally {
