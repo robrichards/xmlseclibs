@@ -1595,15 +1595,27 @@ class XMLSecurityKey
                         throw new Exception('Cannot verify signature: the key is not an EC public key');
                     }
                     /*
-                     * r || s must not be wider than twice the curve size.
-                     * Shorter values are accepted on purpose: some signers
-                     * (e.g. Apache Santuario) strip leading zero bytes, so
-                     * about 1 in 4 of their P-521 signatures are 130 bytes
-                     * instead of 132. phpseclib splits the value in half.
+                     * XML Signature encodes r and s at the curve width
+                     * (IEEE P1363). Some signers (e.g. Apache Santuario)
+                     * strip leading zero bytes, so about 1 in 4 of their
+                     * P-521 signatures are 130 bytes instead of 132.
+                     * phpseclib 3.0.60 requires the full width, so restore
+                     * the missing leading zeros before verify(). Overlong
+                     * values, empty values, and odd lengths are rejected.
                      */
-                    $maxLength = 2 * (int) ceil($public->getLength() / 8);
-                    if (strlen($signature) > $maxLength) {
+                    $curveBytes = (int) ceil($public->getLength() / 8);
+                    $maxLength = 2 * $curveBytes;
+                    $sigLength = strlen($signature);
+                    if ($sigLength > $maxLength) {
                         return 0;
+                    }
+                    if ($sigLength < $maxLength) {
+                        if ($sigLength === 0 || ($sigLength & 1) !== 0) {
+                            return 0;
+                        }
+                        $half = $sigLength >> 1;
+                        $signature = str_pad(substr($signature, 0, $half), $curveBytes, "\0", STR_PAD_LEFT)
+                            . str_pad(substr($signature, $half), $curveBytes, "\0", STR_PAD_LEFT);
                     }
                 } elseif (! $public instanceof RSAPublicKey) {
                     throw new Exception('Cannot verify signature: the key is not an RSA public key');

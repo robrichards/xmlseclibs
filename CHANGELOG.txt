@@ -1,5 +1,13 @@
 xmlseclibs.php
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
+21, Dec 2026, 5.0.2
+Requirements:
+- Requires phpseclib 3.x (3.0.60 or later; 5.0.1 required 3.0.59 or later).
+Notes:
+- phpseclib 3.0.60 requires a full-width ECDSA SignatureValue. Verification
+  now pads a shortened r and s encoding back to the curve width so
+  signatures from some signers, including Apache Santuario, still verify.
+|||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 21, Dec 2026, 5.0.1
 Requirements:
 - Requires phpseclib 3.x (3.0.59 or later; 5.0.0 required 3.0.58 or later).
