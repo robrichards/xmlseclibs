@@ -680,27 +680,38 @@ class XMLSecurityDSig
         }
 
         /*
-         * The document element is canonicalized as an element, so nodes after
-         * it (a processing instruction, or a comment WithComments) are not
-         * part of the result. Versions before 5.0 canonicalized the whole
-         * document instead when nothing before the document element would
-         * have been included; that form is used only to check a reference
-         * made by those versions (see $acceptPre5RootElementDigests).
+         * Canonicalize the document element through DOMDocument::C14N() when
+         * the output matches DOMElement::C14N().
+         *
+         * A processing instruction (or comment, WithComments) before the
+         * document element is excluded when canonicalizing the element; one
+         * after it is excluded too unless the pre-5.0 document form is
+         * requested (see $acceptPre5RootElementDigests).
          */
-        if ($this->canonicalizeRootElementAsDocument
-            && is_null($arXPath)
+        if (is_null($arXPath)
             && ($node->ownerDocument !== null)
             && ($node->ownerDocument->documentElement !== null)
             && $node->isSameNode($node->ownerDocument->documentElement)) {
-            /* Check for any PI or comments as they would have been excluded */
+            $hasExtraRootSibling = false;
             $element = $node;
             while ($refnode = $element->previousSibling) {
                 if ($refnode->nodeType == XML_PI_NODE || (($refnode->nodeType == XML_COMMENT_NODE) && $withComments)) {
+                    $hasExtraRootSibling = true;
                     break;
                 }
                 $element = $refnode;
             }
-            if ($refnode == null) {
+            if (!$hasExtraRootSibling && !$this->canonicalizeRootElementAsDocument) {
+                $element = $node;
+                while ($refnode = $element->nextSibling) {
+                    if ($refnode->nodeType == XML_PI_NODE || (($refnode->nodeType == XML_COMMENT_NODE) && $withComments)) {
+                        $hasExtraRootSibling = true;
+                        break;
+                    }
+                    $element = $refnode;
+                }
+            }
+            if (!$hasExtraRootSibling) {
                 $node = $node->ownerDocument;
             }
         }
