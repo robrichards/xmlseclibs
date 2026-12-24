@@ -36,7 +36,7 @@ use RobRichards\XMLSecLibs\XMLSecEnc;
 use RobRichards\XMLSecLibs\XMLSecurityDSig;
 use RobRichards\XMLSecLibs\XMLSecurityKey;
 
-/* EC formats are the first ones PublicKeyLoader tries. */
+/* Registered for EC, whose formats PublicKeyLoader tries first. */
 abstract class RecordingFormat
 {
     public static $calls = 0;
@@ -48,8 +48,10 @@ abstract class RecordingFormat
     }
 }
 
-EC::addFileFormat('RecordingFormat');
+/* Select the engine first: phpseclib keeps constants made with the engine in
+ * use when a key class is first set up, and engines cannot be mixed. */
 BigInteger::setEngine('PHP64', array('RecordingEngine'));
+EC::addFileFormat('RecordingFormat');
 
 function der($tag, $content)
 {
