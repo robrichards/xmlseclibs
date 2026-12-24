@@ -125,6 +125,7 @@ file_put_contents($config, "[req]\ndistinguished_name=dn\n[dn]\n[v3]\nbasicConst
     . 'subjectAltName=@names' . "\ncertificatePolicies=" . implode(',', $policies) . "\n"
     . "nameConstraints=permitted;DNS:example.test\ncrlDistributionPoints=crl\n"
     . "1.3.6.1.4.1.99999.1=ASN1:UTF8String:" . str_repeat('b', 5000) . "\n"
+    . "1.3.6.1.4.1.99999.2=DER:" . bin2hex('abcde') . "\n" /* looks like base64, but is not valid */
     . "[crl]\nfullname=URI:$text\n[names]\nURI.1=$text\n");
 $config2 = tempnam(sys_get_temp_dir(), 'cnf');
 file_put_contents($config2, "[req]\ndistinguished_name=dn\n[dn]\n[v3]\nsubjectAltName=" . implode(',', $names) . "\n");

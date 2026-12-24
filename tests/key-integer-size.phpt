@@ -124,6 +124,8 @@ check('signatureValue', der(0x30, der(0x30, '') . $algorithm . der(0x03, "\0" . 
 check('subjectPublicKey', der(0x30, $algorithm . der(0x03, "\0" . $integer)));
 check('privateKey', der(0x30, der(0x02, "\0") . $algorithm . der(0x04, $integer)));
 check('text', str_repeat('not a key ', 500));
+check('short text', der(0x30, der(0x04, 'abcde') . der(0x04, str_repeat('abcde', 501))));
+check('integer after short text', der(0x30, der(0x04, 'abcde') . $integer));
 ?>
 --EXPECT--
 large integers: found, missed: 0
@@ -140,3 +142,5 @@ signatureValue: accepted
 subjectPublicKey: exceeded
 privateKey: exceeded
 text: accepted
+short text: accepted
+integer after short text: exceeded

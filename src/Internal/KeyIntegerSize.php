@@ -106,8 +106,13 @@ final class KeyIntegerSize
         if ($depth > self::MAX_DEPTH) {
             return strlen($data) >= self::MAX_BYTES;
         }
-        /* phpseclib accepts base64 at each level where it decodes a key. */
-        $ber = ASN1::extractBER($data);
+        /* phpseclib accepts base64 at each level where it decodes a key. With
+         * ext-sodium it throws for text that only looks like base64. */
+        try {
+            $ber = ASN1::extractBER($data);
+        } catch (\Exception $e) {
+            $ber = $data;
+        }
         if (! is_string($ber)) {
             return false;
         }
