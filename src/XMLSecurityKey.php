@@ -472,7 +472,7 @@ class XMLSecurityKey
             }
             $key = self::stringifyHmacObject($key);
         }
-        return ($key === null || is_scalar($key)) && ! self::hasHmacKeyMaterial($key);
+        return is_scalar($key) && (string) $key !== '' && ! self::hasHmacKeyMaterial($key);
     }
 
     /**
@@ -769,6 +769,9 @@ class XMLSecurityKey
      * NOTE: be very careful when checking the return value, because in PHP,
      * -1 will be cast to True when in boolean context. So always check the
      * return value in a strictly typed way, e.g. "$obj->verify(...) === 1".
+     *
+     * Returns a bool for HMAC-SHA1. The result is false when the key is unset,
+     * empty, or not usable as an HMAC key.
      *
      * @param string $data
      * @param string $signature

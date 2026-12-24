@@ -38,12 +38,11 @@ class HmacString
 }
 
 $key = new XMLSecurityKey(XMLSecurityKey::HMAC_SHA1);
-foreach (array('integer' => 12345, 'null' => null) as $label => $value) {
+foreach (array('integer' => 12345, 'zero' => 0) as $label => $value) {
     $key->loadKey($value);
     $signature = hash_hmac('sha1', 'sample', (string) $value, true);
-    // Newer PHP versions diagnose the native null-to-string coercion.
-    echo $label, ': ', ($key->key === $value && @$key->signData('sample') === $signature
-        && @$key->verifySignature('sample', $signature) === true ? 'ok' : 'failed'), "\n";
+    echo $label, ': ', ($key->key === $value && $key->signData('sample') === $signature
+        && $key->verifySignature('sample', $signature) === true ? 'ok' : 'failed'), "\n";
 }
 
 $arguments = new HmacArguments();
@@ -182,7 +181,7 @@ if (! extension_loaded('gmp')) {
 ?>
 --EXPECT--
 integer: ok
-null: ok
+zero: ok
 object identity and deferred conversion: ok
 signing conversion order: ok
 stringable data converts once: ok
