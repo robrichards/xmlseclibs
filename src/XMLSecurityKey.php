@@ -3,6 +3,7 @@ namespace RobRichards\XMLSecLibs;
 
 use DOMElement;
 use Exception;
+use RobRichards\XMLSecLibs\Internal\KeyIntegerSize;
 use RobRichards\XMLSecLibs\Internal\KeyTransportAlgorithms;
 use phpseclib3\Crypt\AES;
 use phpseclib3\Crypt\Common\AsymmetricKey;
@@ -707,6 +708,9 @@ class XMLSecurityKey
         $certificate = null;
         $thumbprint = null;
         if ($isCert) {
+            if (is_string($loadedKey) && KeyIntegerSize::isExceeded($loadedKey)) {
+                throw new Exception('Unable to extract certificate');
+            }
             $x509 = new X509();
             $certData = $x509->loadX509($loadedKey);
             if (! is_array($certData)) {
@@ -1174,6 +1178,33 @@ class XMLSecurityKey
     }
 
     /**
+     * Load an asymmetric key with phpseclib, after checking the size of the
+     * integers it contains. A key that is too large is reported the same way
+     * as any other key phpseclib cannot read.
+     *
+     * @param mixed $key
+     * @param mixed $passphrase
+     * @throws NoKeyLoadedException
+     */
+    private static function loadKeyMaterial(#[\SensitiveParameter] $key, #[\SensitiveParameter] $passphrase = false): AsymmetricKey
+    {
+        if (is_string($key) && KeyIntegerSize::isExceeded($key)) {
+            throw new NoKeyLoadedException('Unable to read key');
+        }
+        return PublicKeyLoader::load($key, $passphrase);
+    }
+
+    /**
+     * The modulus of an RSA key is a product of odd primes, so no signature
+     * can be valid for a key with an even modulus.
+     */
+    private static function hasOddModulus(RSAPublicKey $key): bool
+    {
+        $components = $key->toString('Raw');
+        return is_array($components) && $components['n']->isOdd();
+    }
+
+    /**
      * Whether this key represents an ECDSA signature algorithm.
      *
      * @return bool
@@ -1266,7 +1297,7 @@ class XMLSecurityKey
             case 'symmetric':
                 return $this->encryptSymmetric($data);
             case 'public':
-                $public = $this->configureRSAKey(PublicKeyLoader::load($this->key));
+                $public = $this->configureRSAKey(self::loadKeyMaterial($this->key));
                 if (! $public instanceof RSAPublicKey) {
                     throw new Exception('Expected an RSA public key');
                 }
@@ -1351,9 +1382,9 @@ class XMLSecurityKey
     {
         try {
             if ($this->passphrase !== '') {
-                return PublicKeyLoader::load($this->key, $this->passphrase);
+                return self::loadKeyMaterial($this->key, $this->passphrase);
             }
-            return PublicKeyLoader::load($this->key);
+            return self::loadKeyMaterial($this->key);
         } catch (NoKeyLoadedException $e) {
             throw new NoKeyLoadedException($e->getMessage());
         } catch (\TypeError $e) {
@@ -1586,9 +1617,9 @@ class XMLSecurityKey
                 }
                 try {
                     if ($this->isECDSA()) {
-                        $public = $this->configureECKey(PublicKeyLoader::load($this->key));
+                        $public = $this->configureECKey(self::loadKeyMaterial($this->key));
                     } else {
-                        $public = $this->configureRSAKey(PublicKeyLoader::load($this->key));
+                        $public = $this->configureRSAKey(self::loadKeyMaterial($this->key));
                     }
                 } catch (Exception $e) {
                     throw new Exception('Cannot verify signature: ' . $e->getMessage(), 0, $e);
@@ -1622,6 +1653,8 @@ class XMLSecurityKey
                     }
                 } elseif (! $public instanceof RSAPublicKey) {
                     throw new Exception('Cannot verify signature: the key is not an RSA public key');
+                } elseif (! self::hasOddModulus($public)) {
+                    return 0;
                 }
                 try {
                     $result = $public->verify($data, $signature);
