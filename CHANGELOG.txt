@@ -1,5 +1,11 @@
 xmlseclibs.php
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
+Unreleased
+Bug Fixes:
+- An empty HMAC key is handled like a key that has not been loaded:
+  XMLSecurityKey::signData() and verifySignature() throw an Exception.
+  This also applies with enableLegacyMode(). loadKey() is unchanged.
+|||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 21, Dec 2026, 5.0.2
 Requirements:
 - Requires phpseclib 3.x (3.0.60 or later; 5.0.1 required 3.0.59 or later).
