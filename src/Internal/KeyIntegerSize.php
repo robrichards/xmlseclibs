@@ -56,8 +56,8 @@ use phpseclib3\File\ASN1;
  */
 final class KeyIntegerSize
 {
-    /** A 16384-bit value, plus the leading zero byte of a positive INTEGER. */
-    private const MAX_BYTES = 2049;
+    /** A 16384-bit value, without leading zero bytes. */
+    private const MAX_INTEGER_BYTES = 2048;
 
     /**
      * Limit for all integers and object identifiers together. The integers of
@@ -68,7 +68,11 @@ final class KeyIntegerSize
     /** Longest value of an implicitly tagged field that is not counted. */
     private const MAX_NAME_BYTES = 255;
 
-    /** Nesting limit for values wrapped in BIT STRING / OCTET STRING. */
+    /**
+     * Nesting limit for values wrapped in BIT STRING / OCTET STRING. Keys and
+     * certificates use up to two levels. Deeper data that could still hold an
+     * oversized integer is rejected.
+     */
     private const MAX_DEPTH = 8;
 
     /** Nesting limit for constructed values, the same as in phpseclib. */
@@ -94,7 +98,7 @@ final class KeyIntegerSize
      */
     public static function isExceeded(#[\SensitiveParameter] string $key): bool
     {
-        if (strlen($key) < self::MAX_BYTES) {
+        if (strlen($key) <= self::MAX_INTEGER_BYTES) {
             return false;
         }
         $total = 0;
@@ -104,7 +108,7 @@ final class KeyIntegerSize
     private static function scanEncoded(#[\SensitiveParameter] string $data, int $depth, int &$total, bool $isExtension): bool
     {
         if ($depth > self::MAX_DEPTH) {
-            return strlen($data) >= self::MAX_BYTES;
+            return strlen($data) > self::MAX_INTEGER_BYTES;
         }
         /* phpseclib accepts base64 at each level where it decodes a key. With
          * ext-sodium it throws for text that only looks like base64. */
@@ -193,7 +197,10 @@ final class KeyIntegerSize
                 if ($header['indefinite']) {
                     $length = $end - $pos;
                 }
-                if ($length > self::MAX_BYTES || ($length === self::MAX_BYTES && $ber[$pos] !== "\0")) {
+                /* Extra leading zero bytes are not valid DER, but phpseclib
+                 * accepts them and they do not change the value. */
+                $length -= strspn($ber, "\0", $pos, $length);
+                if ($length > self::MAX_INTEGER_BYTES) {
                     return true;
                 }
                 $total += $length;
@@ -203,7 +210,7 @@ final class KeyIntegerSize
                 if ($header['constructed']) {
                     /* A string split into segments is not valid DER, and its
                      * content cannot be checked segment by segment. */
-                    if ($length > self::MAX_BYTES) {
+                    if ($length > self::MAX_INTEGER_BYTES) {
                         return true;
                     }
                 } else {

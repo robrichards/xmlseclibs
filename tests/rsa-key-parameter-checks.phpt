@@ -171,7 +171,12 @@ report('valid signature', function () use ($signature) {
 report('16384-bit public key', verifyWith(pem('PUBLIC KEY', spki(number(2048))), false, 2048));
 report('16384-bit certificate', verifyWith(pem('CERTIFICATE', certificate(spki(number(2048)))), true, 2048));
 
+report('16384-bit public key, extra zeros', verifyWith(pem('PUBLIC KEY', spki("\0\0" . number(2048))), false, 2048));
+report('16384-bit certificate, extra zeros', verifyWith(pem('CERTIFICATE', certificate(spki("\0\0" . number(2048)))), true, 2048));
+report('16384-bit RSAKeyValue, extra zeros', verifyDocumentKey(rsaKeyValue("\0\0" . number(2048)), 2048));
+
 echo "Integers over the limit\n";
+report('16385-bit public key, extra zeros', verifyWith(pem('PUBLIC KEY', spki("\0\0" . oneBitOver())), false, 2048));
 report('16385-bit public key', verifyWith(pem('PUBLIC KEY', spki(oneBitOver())), false, 2048));
 report('16385-bit certificate', verifyWith(pem('CERTIFICATE', certificate(spki(oneBitOver()))), true, 2048));
 report('16392-bit public key', verifyWith(pem('PUBLIC KEY', spki(number(2049)))));
@@ -197,6 +202,25 @@ report('encryptData', function () {
     $key = new XMLSecurityKey(XMLSecurityKey::RSA_OAEP_MGF1P, array('type' => 'public'));
     $key->loadKey(pem('PUBLIC KEY', spki(number(2049))));
     return $key->encryptData('data');
+});
+
+function privateKey($modulus)
+{
+    $numbers = der(0x02, "\0") . der(0x02, "\0" . $modulus) . der(0x02, "\x01\x00\x01");
+    for ($i = 0; $i < 6; $i++) {
+        $numbers .= der(0x02, "\x03");
+    }
+    return pem('RSA PRIVATE KEY', der(0x30, $numbers));
+}
+report('signData', function () {
+    $key = new XMLSecurityKey(XMLSecurityKey::RSA_SHA256, array('type' => 'private'));
+    $key->loadKey(privateKey(number(2049)));
+    return $key->signData('data');
+});
+report('decryptData', function () {
+    $key = new XMLSecurityKey(XMLSecurityKey::RSA_OAEP_MGF1P, array('type' => 'private'));
+    $key->loadKey(privateKey(number(2049)));
+    return $key->decryptData(str_repeat("\x01", 2049));
 });
 
 echo "Previous key is kept\n";
@@ -235,7 +259,11 @@ Supported keys
 valid signature: 1; parsed: yes; computed: yes
 16384-bit public key: 0; parsed: yes; computed: yes
 16384-bit certificate: 0; parsed: yes; computed: yes
+16384-bit public key, extra zeros: 0; parsed: yes; computed: yes
+16384-bit certificate, extra zeros: 0; parsed: yes; computed: yes
+16384-bit RSAKeyValue, extra zeros: 0; parsed: yes; computed: yes
 Integers over the limit
+16385-bit public key, extra zeros: Exception: Cannot verify signature: Unable to read key; parsed: no; computed: no
 16385-bit public key: Exception: Cannot verify signature: Unable to read key; parsed: no; computed: no
 16385-bit certificate: Exception: Unable to extract certificate; parsed: no; computed: no
 16392-bit public key: Exception: Cannot verify signature: Unable to read key; parsed: no; computed: no
@@ -252,6 +280,8 @@ after an indefinite length: Exception: Unable to extract certificate; parsed: no
 many integers: Exception: Unable to extract certificate; parsed: no; computed: no
 many object identifiers: Exception: Unable to extract certificate; parsed: no; computed: no
 encryptData: phpseclib3\Exception\NoKeyLoadedException: Unable to read key; parsed: no; computed: no
+signData: phpseclib3\Exception\NoKeyLoadedException: Unable to read key; parsed: no; computed: no
+decryptData: phpseclib3\Exception\NoKeyLoadedException: Unable to read key; parsed: no; computed: no
 Previous key is kept
 Unable to extract certificate
 int(1)

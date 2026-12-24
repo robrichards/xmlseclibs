@@ -5,8 +5,9 @@ Bug Fixes:
 - An empty HMAC key is handled like a key that has not been loaded:
   XMLSecurityKey::signData() and verifySignature() throw an Exception.
   This also applies with enableLegacyMode(). loadKey() is unchanged.
-- RSA key parameters are validated before the key is parsed. Integers larger
-  than 16384 bits, which phpseclib does not support, are now rejected first.
+- RSA key parameters are validated before a key or certificate in PEM, DER or
+  base64 form is parsed. Integers larger than 16384 bits, which phpseclib does
+  not support, are now rejected first.
   The integers and object identifiers of one key or certificate are limited
   to 16384 bytes together; a 16384-bit RSA private key uses about 9 KB.
   loadKey() with $isCert = true throws an Exception for such a certificate;

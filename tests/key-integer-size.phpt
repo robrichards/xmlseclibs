@@ -113,6 +113,8 @@ $ones = str_repeat("\xff", 2048);
 check('16384 bits', der(0x30, der(0x02, "\0" . $ones)));
 check('16385 bits', der(0x30, der(0x02, "\x01" . $ones)));
 check('16392 bits', der(0x30, der(0x02, "\0\xff" . $ones)));
+check('16384 bits, extra zeros', der(0x30, der(0x02, str_repeat("\0", 5000) . $ones)));
+check('16385 bits, extra zeros', der(0x30, der(0x02, str_repeat("\0", 5000) . "\x01" . $ones)));
 check('16384 bytes in total', der(0x30, str_repeat(der(0x02, str_repeat("\x01", 1024)), 16)));
 check('16385 bytes in total', der(0x30, str_repeat(der(0x02, str_repeat("\x01", 1024)), 16) . der(0x02, "\x01")));
 
@@ -134,6 +136,8 @@ Limits
 16384 bits: accepted
 16385 bits: exceeded
 16392 bits: exceeded
+16384 bits, extra zeros: accepted
+16385 bits, extra zeros: exceeded
 16384 bytes in total: accepted
 16385 bytes in total: exceeded
 Values that are not decoded
