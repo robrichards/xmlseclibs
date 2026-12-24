@@ -7,12 +7,23 @@ Bug Fixes:
   This also applies with enableLegacyMode(). loadKey() is unchanged.
 - RSA key parameters are validated before a key or certificate in PEM, DER or
   base64 form is parsed. Integers larger than 16384 bits, which phpseclib does
-  not support, are now rejected first.
-  The integers and object identifiers of one key or certificate are limited
-  to 16384 bytes together; a 16384-bit RSA private key uses about 9 KB.
-  loadKey() with $isCert = true throws an Exception for such a certificate;
-  previously the certificate loaded and verifySignature() threw. An RSA key
-  with an even modulus is never valid and verifySignature() still returns 0.
+  not support, are now rejected first. An RSA key with an even modulus is
+  never valid and verifySignature() still returns 0.
+Compatibility:
+- The ASN.1 integers and object identifiers of one key or certificate are
+  limited to 16384 bytes together. This is an intentional new restriction: a
+  valid certificate over the limit loaded before and is now rejected. Common
+  certificates use less than 1 KB and a 16384-bit RSA private key about 9 KB.
+  Names, such as those in subjectAltName, do not count.
+- loadKey() with $isCert = true throws an Exception for a certificate over
+  either limit. Previously a certificate with an oversized RSA key loaded and
+  verifySignature() threw. There is no option to change the limits.
+- A BIT STRING or OCTET STRING over 2048 bytes that is split into segments,
+  which is not valid DER, is rejected.
+- A certificate for a public key algorithm this library does not support can
+  in rare cases be rejected by loadKey() when its public key is over 2 KB.
+  Such a key could not be used here before, but this can affect applications
+  that load the certificate only to read it, for example for its thumbprint.
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 21, Dec 2026, 5.0.2
 Requirements:
