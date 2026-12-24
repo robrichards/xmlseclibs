@@ -1,8 +1,20 @@
 xmlseclibs.php
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
-Unreleased, 5.0.1
+21, Dec 2026, 5.0.2
+Requirements:
+- Requires phpseclib 3.x (3.0.60 or later; 5.0.1 required 3.0.59 or later).
+Notes:
+- phpseclib 3.0.60 requires a full-width ECDSA SignatureValue. Verification
+  now pads a shortened r and s encoding back to the curve width so
+  signatures from some signers, including Apache Santuario, still verify.
+|||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
+21, Dec 2026, 5.0.1
 Requirements:
 - Requires phpseclib 3.x (3.0.59 or later; 5.0.0 required 3.0.58 or later).
+Bug Fixes:
+- XMLSecurityDSig::canonicalizeData() again uses DOMDocument::C14N() for the
+  document element when the output matches DOMElement::C14N(), restoring
+  previous performance for root-element references by ID.
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 09, Dec 2026, 5.0.0
 Bug Fixes:

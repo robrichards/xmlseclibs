@@ -6,7 +6,8 @@
 | ------- | --------- | ----- |
 | 5.0.x   | Yes | Development is on `master`. |
 | 4.0.x   | No | No further releases. |
-| 3.1.x   | Yes | Still receives fixes. The duration of this support will be announced. |
+| 3.2.x   | Yes | Current 3.x line. Receives fixes. v3 will transition to EOL on June 30, 2027. |
+| 3.1.x   | No | Upgrade to 3.2.x. Fixes for the 3.x line go to 3.2.x. |
 | < 3.1   | No | |
 
 ## Reporting a Vulnerability
