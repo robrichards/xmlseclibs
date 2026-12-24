@@ -59,12 +59,25 @@ final class KeyIntegerSize
     /** A 16384-bit value, plus the leading zero byte of a positive INTEGER. */
     private const MAX_BYTES = 2049;
 
+    /**
+     * Limit for all integers and object identifiers together. The integers of
+     * a 16384-bit RSA private key take about 9 KB.
+     */
+    private const MAX_TOTAL_BYTES = 16384;
+
+    /** Longest value of an implicitly tagged field that is not counted. */
+    private const MAX_NAME_BYTES = 255;
+
     /** Nesting limit for values wrapped in BIT STRING / OCTET STRING. */
     private const MAX_DEPTH = 8;
+
+    /** Nesting limit for constructed values, the same as in phpseclib. */
+    private const MAX_CONTAINERS = 128;
 
     private const TAG_INTEGER = 0x02;
     private const TAG_BIT_STRING = 0x03;
     private const TAG_OCTET_STRING = 0x04;
+    private const TAG_OBJECT_IDENTIFIER = 0x06;
     private const TAG_ENUMERATED = 0x0a;
     private const TAG_SEQUENCE = 0x10;
 
@@ -73,24 +86,25 @@ final class KeyIntegerSize
     }
 
     /**
-     * Whether $key contains an ASN.1 INTEGER that is too large for a
-     * supported key. False for data that is not ASN.1.
+     * Whether $key contains ASN.1 integers that are too large for a supported
+     * key. False for data that is not ASN.1.
      *
      * @param string $key PEM, DER or base64
      * @return bool
      */
     public static function isExceeded(#[\SensitiveParameter] string $key): bool
     {
-        return self::scanEncoded($key, 0);
-    }
-
-    private static function scanEncoded(#[\SensitiveParameter] string $data, int $depth): bool
-    {
-        if (strlen($data) <= self::MAX_BYTES) {
+        if (strlen($key) < self::MAX_BYTES) {
             return false;
         }
+        $total = 0;
+        return self::scanEncoded($key, 0, $total, false);
+    }
+
+    private static function scanEncoded(#[\SensitiveParameter] string $data, int $depth, int &$total, bool $isExtension): bool
+    {
         if ($depth > self::MAX_DEPTH) {
-            return true;
+            return strlen($data) >= self::MAX_BYTES;
         }
         /* phpseclib accepts base64 at each level where it decodes a key. */
         $ber = ASN1::extractBER($data);
@@ -103,81 +117,139 @@ final class KeyIntegerSize
         }
         /* Only the first value is decoded; anything after it is ignored. */
         $end = $header['start'] + $header['length'];
-        $signature = self::signatureStart($ber, $header['start'], $end);
-        if ($signature !== null) {
-            return self::scanValues($ber, $header['start'], $signature, $depth);
+        $opaque = self::opaqueStart($ber, $header['start'], $end, $depth);
+        if ($opaque !== null) {
+            return self::scanValues($ber, $header['start'], $opaque, $depth, $total, $isExtension);
         }
-        return self::scanValues($ber, 0, $end, $depth);
+        return self::scanValues($ber, 0, $end, $depth, $total, $isExtension);
     }
 
     /**
-     * Position of the signatureValue when the members from $pos to $end are
-     * those of a Certificate (SEQUENCE, SEQUENCE, BIT STRING), else null.
-     * phpseclib does not decode the signature, and its bytes could look like
-     * an INTEGER by chance. In a SubjectPublicKeyInfo the BIT STRING is the
-     * second member, so it is never skipped.
+     * Position of a last member that phpseclib does not decode, else null.
+     * Its bytes could look like an INTEGER by chance. This is
+     *
+     * - the signatureValue of a Certificate (SEQUENCE, SEQUENCE, BIT STRING)
+     * - the encryptedData of an EncryptedPrivateKeyInfo (SEQUENCE, OCTET
+     *   STRING), which can only be the outermost value.
+     *
+     * In a SubjectPublicKeyInfo the BIT STRING is the second member, and a
+     * PrivateKeyInfo starts with an INTEGER, so neither is ever skipped.
      */
-    private static function signatureStart(#[\SensitiveParameter] string $ber, int $pos, int $end): ?int
+    private static function opaqueStart(#[\SensitiveParameter] string $ber, int $pos, int $end, int $depth): ?int
     {
-        for ($i = 0; $i < 2; $i++) {
-            $member = self::readHeader($ber, $pos, $end);
-            if ($member === null || $member['tag'] !== self::TAG_SEQUENCE) {
+        $sequences = 0;
+        while (($member = self::readHeader($ber, $pos, $end)) !== null) {
+            $next = $member['start'] + $member['length'];
+            if ($member['tag'] === self::TAG_SEQUENCE && $sequences < 2) {
+                $sequences++;
+                $pos = $next;
+                continue;
+            }
+            if ($next !== $end || $member['constructed']) {
                 return null;
             }
-            $pos = $member['start'] + $member['length'];
+            $isSignature = $member['tag'] === self::TAG_BIT_STRING && $sequences === 2;
+            $isEncryptedKey = $member['tag'] === self::TAG_OCTET_STRING && $sequences === 1 && $depth === 0;
+            return $isSignature || $isEncryptedKey ? $pos : null;
         }
-        $signature = self::readHeader($ber, $pos, $end);
-        if ($signature === null || $signature['tag'] !== self::TAG_BIT_STRING || $signature['constructed']
-            || $signature['start'] + $signature['length'] !== $end) {
-            return null;
-        }
-        return $pos;
+        return null;
     }
 
     /**
      * Constructed values are not skipped, so their members are visited by the
-     * same loop. This also covers the indefinite length form.
+     * same loop. $ends holds the end of each open constructed value, because
+     * phpseclib lets an indefinite length run to the end of its container.
+     * Like phpseclib, a member that does not fit its container is read again
+     * as a member of the next one out.
+     *
+     * @param bool $isExtension whether the data is the content of an OCTET
+     *        STRING, as certificate extensions are
      */
-    private static function scanValues(#[\SensitiveParameter] string $ber, int $pos, int $end, int $depth): bool
+    private static function scanValues(#[\SensitiveParameter] string $ber, int $pos, int $end, int $depth, int &$total, bool $isExtension): bool
     {
+        $ends = array($end);
         while ($pos < $end) {
-            $header = self::readHeader($ber, $pos, $end);
+            while ($pos >= $ends[count($ends) - 1]) {
+                array_pop($ends);
+            }
+            $header = self::readHeader($ber, $pos, $ends[count($ends) - 1]);
             if ($header === null) {
-                return false;
+                if (count($ends) === 1) {
+                    return false;
+                }
+                array_pop($ends);
+                continue;
             }
             $pos = $header['start'];
+            $length = $header['length'];
             $tag = $header['tag'];
-            $isString = $tag === self::TAG_BIT_STRING || $tag === self::TAG_OCTET_STRING;
 
-            if ($header['length'] > self::MAX_BYTES) {
-                if ($tag === self::TAG_INTEGER || $tag === self::TAG_ENUMERATED) {
+            if (self::isInteger($header, $isExtension)) {
+                if ($header['indefinite']) {
+                    $length = $end - $pos;
+                }
+                if ($length > self::MAX_BYTES || ($length === self::MAX_BYTES && $ber[$pos] !== "\0")) {
                     return true;
                 }
-                /* A string split into segments is not valid DER, and its
-                 * content cannot be checked segment by segment. */
-                if ($isString && $header['constructed']) {
-                    return true;
-                }
-                if ($isString) {
+                $total += $length;
+            } elseif ($tag === self::TAG_OBJECT_IDENTIFIER) {
+                $total += $length;
+            } elseif ($tag === self::TAG_BIT_STRING || $tag === self::TAG_OCTET_STRING) {
+                if ($header['constructed']) {
+                    /* A string split into segments is not valid DER, and its
+                     * content cannot be checked segment by segment. */
+                    if ($length > self::MAX_BYTES) {
+                        return true;
+                    }
+                } else {
                     $skip = $tag === self::TAG_BIT_STRING ? 1 : 0;
-                    if (self::scanEncoded(substr($ber, $pos + $skip, $header['length'] - $skip), $depth + 1)) {
+                    if ($length > $skip
+                        && self::scanEncoded(substr($ber, $pos + $skip, $length - $skip), $depth + 1, $total,
+                            $tag === self::TAG_OCTET_STRING)) {
                         return true;
                     }
                 }
             }
+            if ($total > self::MAX_TOTAL_BYTES) {
+                return true;
+            }
             if (! $header['constructed']) {
                 $pos += $header['length'];
+            } elseif (! $header['indefinite']) {
+                $ends[] = $pos + $length;
+                if (count($ends) > self::MAX_CONTAINERS) {
+                    return true;
+                }
             }
         }
         return false;
     }
 
     /**
+     * Whether phpseclib may convert the value to an integer. In certificate
+     * extensions this includes fields with an implicit tag, which hides the
+     * type: authorityCertSerialNumber [2], and minimum [0] and maximum [1] in
+     * nameConstraints. The same tags are used for names and key identifiers,
+     * which are shorter than MAX_NAME_BYTES.
+     *
+     * @param array{tag: int|null, implicit: int|null, constructed: bool, indefinite: bool, start: int, length: int} $header
+     */
+    private static function isInteger(array $header, bool $isExtension): bool
+    {
+        if ($header['tag'] === self::TAG_INTEGER || $header['tag'] === self::TAG_ENUMERATED) {
+            return true;
+        }
+        return $isExtension && ! $header['constructed'] && $header['length'] > self::MAX_NAME_BYTES
+            && $header['implicit'] !== null && $header['implicit'] <= 2;
+    }
+
+    /**
      * Read a tag and length the way phpseclib does, including lengths of more
      * than four bytes, of which only the last four are used.
      *
-     * @return array{tag: int|null, constructed: bool, start: int, length: int}|null
-     *         tag is null outside the universal class; null when malformed
+     * @return array{tag: int|null, implicit: int|null, constructed: bool, indefinite: bool, start: int, length: int}|null
+     *         tag is set for the universal class and implicit for the other
+     *         classes; null when malformed
      */
     private static function readHeader(#[\SensitiveParameter] string $ber, int $pos, int $end): ?array
     {
@@ -200,7 +272,8 @@ final class KeyIntegerSize
             return null;
         }
         $length = ord($ber[$pos++]);
-        if ($length === 0x80) {
+        $isIndefinite = $length === 0x80;
+        if ($isIndefinite) {
             $length = $end - $pos;
         } elseif ($length & 0x80) {
             $size = $length & 0x7f;
@@ -218,7 +291,9 @@ final class KeyIntegerSize
         }
         return array(
             'tag' => ($type & 0xc0) === 0 ? $tag : null,
+            'implicit' => ($type & 0xc0) === 0 ? null : $tag,
             'constructed' => ($type & 0x20) !== 0,
+            'indefinite' => $isIndefinite,
             'start' => $pos,
             'length' => $length,
         );

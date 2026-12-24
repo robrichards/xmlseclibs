@@ -68,6 +68,21 @@ function number($bytes, $last = "\x01")
     return "\x80" . str_repeat("\x5a", $bytes - 2) . $last;
 }
 
+function oneBitOver()
+{
+    return "\x01" . str_repeat("\x5a", 2047) . "\x01";
+}
+
+function extension($oid, $value)
+{
+    return der(0x30, hex2bin($oid) . der(0x04, $value));
+}
+
+function withExtensions($extensions)
+{
+    return pem('CERTIFICATE', certificate(spki(number(256)), "\x02", der(0xa3, der(0x30, $extensions))));
+}
+
 function spki($modulus, $exponent = "\x01\x00\x01", $wrapped = false)
 {
     $key = der(0x30, der(0x02, "\0" . $modulus) . der(0x02, $exponent));
@@ -115,18 +130,21 @@ function verifyWith($pem, $isCert = false, $signatureBytes = 256)
     };
 }
 
-function verifyDocumentKey($keyInfo, $signatureBytes)
+function verifyDocumentKey($keyInfo, $signatureBytes, $legacy = false)
 {
-    return function () use ($keyInfo, $signatureBytes) {
+    return function () use ($keyInfo, $signatureBytes, $legacy) {
         $doc = new DOMDocument();
         $doc->loadXML('<root xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:Signature><ds:SignedInfo>'
             . '<ds:CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>'
-            . '<ds:SignatureMethod Algorithm="' . XMLSecurityKey::RSA_SHA256 . '"/>'
+            . '<ds:SignatureMethod Algorithm="' . ($legacy ? XMLSecurityKey::RSA_SHA1 : XMLSecurityKey::RSA_SHA256) . '"/>'
             . '<ds:Reference URI=""><ds:DigestMethod Algorithm="' . XMLSecurityDSig::SHA256 . '"/>'
             . '<ds:DigestValue>AAAA</ds:DigestValue></ds:Reference></ds:SignedInfo>'
             . '<ds:SignatureValue>' . base64_encode(str_repeat("\x01", $signatureBytes)) . '</ds:SignatureValue>'
             . '<ds:KeyInfo>' . $keyInfo . '</ds:KeyInfo></ds:Signature></root>');
         $dsig = new XMLSecurityDSig();
+        if ($legacy) {
+            $dsig->enableLegacyMode();
+        }
         $signature = $dsig->locateSignature($doc);
         $dsig->canonicalizeSignedInfo();
         $key = $dsig->locateKey();
@@ -154,6 +172,8 @@ report('16384-bit public key', verifyWith(pem('PUBLIC KEY', spki(number(2048))),
 report('16384-bit certificate', verifyWith(pem('CERTIFICATE', certificate(spki(number(2048)))), true, 2048));
 
 echo "Integers over the limit\n";
+report('16385-bit public key', verifyWith(pem('PUBLIC KEY', spki(oneBitOver())), false, 2048));
+report('16385-bit certificate', verifyWith(pem('CERTIFICATE', certificate(spki(oneBitOver()))), true, 2048));
 report('16392-bit public key', verifyWith(pem('PUBLIC KEY', spki(number(2049)))));
 report('public key in DER', verifyWith(spki(number(2049))));
 report('public key in base64', verifyWith(base64_encode(spki(number(2049)))));
@@ -161,8 +181,18 @@ report('base64 inside the public key', verifyWith(pem('PUBLIC KEY', spki(number(
 report('exponent', verifyWith(pem('PUBLIC KEY', spki(number(256), "\0" . number(2049)))));
 report('certificate key', verifyWith(pem('CERTIFICATE', certificate(spki(number(2049)))), true));
 report('certificate version', verifyWith(pem('CERTIFICATE', certificate(spki(number(256)), number(2050))), true));
-$extension = der(0xa3, der(0x30, der(0x30, hex2bin('0603551d24') . der(0x04, der(0x30, der(0x80, "\0") . der(0x02, number(2050)))))));
-report('certificate extension', verifyWith(pem('CERTIFICATE', certificate(spki(number(256)), "\x02", $extension)), true));
+report('certificate extension', verifyWith(withExtensions(
+    extension('0603551d24', der(0x30, der(0x80, "\0") . der(0x02, number(2050))))), true));
+report('authorityCertSerialNumber', verifyWith(withExtensions(
+    extension('0603551d23', der(0x30, der(0x82, number(2050))))), true));
+report('nameConstraints minimum', verifyWith(withExtensions(
+    extension('0603551d1e', der(0x30, der(0xa0, der(0x30, der(0x82, 'a.test') . der(0x80, number(2050))))))), true));
+report('after an indefinite length', verifyWith(withExtensions(
+    extension('0603551d25', der(0x30, der(0x30, "\x8f\x80abc") . der(0x02, number(2050))))), true));
+report('many integers', verifyWith(withExtensions(
+    str_repeat(extension('0603551d14', der(0x02, number(1024))), 17)), true));
+report('many object identifiers', verifyWith(withExtensions(
+    extension('0603551d25', der(0x30, str_repeat(der(0x06, "\x2a" . str_repeat("\xff", 120) . "\x01"), 140)))), true));
 report('encryptData', function () {
     $key = new XMLSecurityKey(XMLSecurityKey::RSA_OAEP_MGF1P, array('type' => 'public'));
     $key->loadKey(pem('PUBLIC KEY', spki(number(2049))));
@@ -182,6 +212,12 @@ var_dump($key->verifySignature('data', $signature));
 echo "Even modulus\n";
 report('public key', verifyWith(pem('PUBLIC KEY', spki(number(384, "\x02"), "\x01\x00\x01")), false, 384));
 report('certificate', verifyWith(pem('CERTIFICATE', certificate(spki(number(384, "\x02")))), true, 384));
+report('wrong signature length', verifyWith(pem('PUBLIC KEY', spki(number(384, "\x02"))), false, 383));
+report('RSA-SHA1', function () {
+    $key = new XMLSecurityKey(XMLSecurityKey::RSA_SHA1, array('type' => 'public'));
+    $key->loadKey(pem('PUBLIC KEY', spki(number(384, "\x02"))));
+    return $key->verifySignature('data', str_repeat("\x01", 384));
+});
 
 echo "Key from KeyInfo\n";
 report('RSAKeyValue', verifyDocumentKey(rsaKeyValue(number(256)), 256));
@@ -189,6 +225,9 @@ report('RSAKeyValue 16392-bit', verifyDocumentKey(rsaKeyValue(number(2049)), 204
 report('RSAKeyValue even', verifyDocumentKey(rsaKeyValue(number(256, "\x02")), 256));
 report('X509Certificate 16392-bit', verifyDocumentKey('<ds:X509Data><ds:X509Certificate>'
     . base64_encode(certificate(spki(number(2049)))) . '</ds:X509Certificate></ds:X509Data>', 2049));
+report('legacy RSAKeyValue', verifyDocumentKey(rsaKeyValue(number(256)), 256, true));
+report('legacy RSAKeyValue 16385-bit', verifyDocumentKey(rsaKeyValue(oneBitOver()), 2049, true));
+report('legacy RSAKeyValue even', verifyDocumentKey(rsaKeyValue(number(256, "\x02")), 256, true));
 }
 ?>
 --EXPECT--
@@ -197,6 +236,8 @@ valid signature: 1; parsed: yes; computed: yes
 16384-bit public key: 0; parsed: yes; computed: yes
 16384-bit certificate: 0; parsed: yes; computed: yes
 Integers over the limit
+16385-bit public key: Exception: Cannot verify signature: Unable to read key; parsed: no; computed: no
+16385-bit certificate: Exception: Unable to extract certificate; parsed: no; computed: no
 16392-bit public key: Exception: Cannot verify signature: Unable to read key; parsed: no; computed: no
 public key in DER: Exception: Cannot verify signature: Unable to read key; parsed: no; computed: no
 public key in base64: Exception: Cannot verify signature: Unable to read key; parsed: no; computed: no
@@ -205,6 +246,11 @@ exponent: Exception: Cannot verify signature: Unable to read key; parsed: no; co
 certificate key: Exception: Unable to extract certificate; parsed: no; computed: no
 certificate version: Exception: Unable to extract certificate; parsed: no; computed: no
 certificate extension: Exception: Unable to extract certificate; parsed: no; computed: no
+authorityCertSerialNumber: Exception: Unable to extract certificate; parsed: no; computed: no
+nameConstraints minimum: Exception: Unable to extract certificate; parsed: no; computed: no
+after an indefinite length: Exception: Unable to extract certificate; parsed: no; computed: no
+many integers: Exception: Unable to extract certificate; parsed: no; computed: no
+many object identifiers: Exception: Unable to extract certificate; parsed: no; computed: no
 encryptData: phpseclib3\Exception\NoKeyLoadedException: Unable to read key; parsed: no; computed: no
 Previous key is kept
 Unable to extract certificate
@@ -212,8 +258,13 @@ int(1)
 Even modulus
 public key: 0; parsed: yes; computed: no
 certificate: 0; parsed: yes; computed: no
+wrong signature length: 0; parsed: yes; computed: no
+RSA-SHA1: 0; parsed: yes; computed: no
 Key from KeyInfo
 RSAKeyValue: 0; parsed: yes; computed: yes
 RSAKeyValue 16392-bit: Exception: Cannot verify signature: Unable to read key; parsed: no; computed: no
 RSAKeyValue even: 0; parsed: yes; computed: no
 X509Certificate 16392-bit: Exception: Unable to extract certificate; parsed: no; computed: no
+legacy RSAKeyValue: 0; parsed: yes; computed: yes
+legacy RSAKeyValue 16385-bit: Exception: Cannot verify signature: Unable to read key; parsed: no; computed: no
+legacy RSAKeyValue even: 0; parsed: yes; computed: no
