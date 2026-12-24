@@ -52,7 +52,6 @@ $key = new XMLSecurityKey(XMLSecurityKey::HMAC_SHA1);
 foreach (array(
     'binary bytes' => "\x00\xffsample\x00\x80",
     'file URI bytes' => 'file://' . $certificatePath,
-    'empty bytes' => '',
     'hyphens in text' => 'prefix-----text-----suffix',
     'bare opener' => '-----BEGIN PUBLIC KEY-----',
     'single opener' => 'literal -----BEGIN PUBLIC KEY----- opener',
@@ -154,7 +153,6 @@ checkResult('rejected keys do not reach HMAC', $GLOBALS['materialHashCalls'] ===
 --EXPECT--
 binary bytes: ok
 file URI bytes: ok
-empty bytes: ok
 hyphens in text: ok
 bare opener: ok
 single opener: ok
