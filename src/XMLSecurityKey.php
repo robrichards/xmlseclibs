@@ -1539,6 +1539,9 @@ class XMLSecurityKey
                     'Failure Signing Data'
                 );
             case (self::HMAC_SHA1):
+                if ($this->key === '') {
+                    throw new Exception('HMAC key is empty');
+                }
                 if (self::isAsymmetricKeyMaterial($this->key)) {
                     throw new Exception('Asymmetric key material cannot be used as an HMAC key');
                 }
@@ -1556,8 +1559,8 @@ class XMLSecurityKey
      *  0 when the signature does not match, or the key is not a signature key.
      *
      * Throws an Exception when verification cannot be completed, for example
-     * when the key is missing, cannot be loaded, or is of the wrong type for
-     * the algorithm. An Exception is never reported as a return value.
+     * when the key is missing, is an empty HMAC key, cannot be loaded, or is
+     * of the wrong type for the algorithm. An Exception is never reported as a return value.
      *
      * Existing strict checks such as "$obj->verifySignature(...) === 1" keep
      * working for valid and mismatched signatures. A processing error now
@@ -1632,6 +1635,9 @@ class XMLSecurityKey
                  * $key without loadKey() (see loadKey()). */
                 if (! is_string($this->key)) {
                     throw new Exception('Cannot verify signature: no HMAC key has been loaded');
+                }
+                if ($this->key === '') {
+                    throw new Exception('Cannot verify signature: the HMAC key is empty');
                 }
                 if (self::isAsymmetricKeyMaterial($this->key)) {
                     throw new Exception('Asymmetric key material cannot be used as an HMAC key');
