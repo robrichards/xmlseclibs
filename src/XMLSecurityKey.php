@@ -3,6 +3,7 @@ namespace RobRichards\XMLSecLibs;
 
 use DOMElement;
 use Exception;
+use RobRichards\XMLSecLibs\Internal\KeyIntegerSize;
 use RobRichards\XMLSecLibs\Internal\KeyTransportAlgorithms;
 use phpseclib3\Crypt\AES;
 use phpseclib3\Crypt\Common\AsymmetricKey;
@@ -707,6 +708,9 @@ class XMLSecurityKey
         $certificate = null;
         $thumbprint = null;
         if ($isCert) {
+            if (is_string($loadedKey) && KeyIntegerSize::isExceeded($loadedKey)) {
+                throw new Exception('Unable to extract certificate');
+            }
             $x509 = new X509();
             $certData = $x509->loadX509($loadedKey);
             if (! is_array($certData)) {
@@ -754,8 +758,8 @@ class XMLSecurityKey
      *   (Proc-Type / DEK-Info), OpenSSH private keys, and PuTTY key files are
      *   recognized from their defined headers.
      *
-     * A failed parse is not key material. Arbitrary binary and base64 strings
-     * that are not valid keys remain usable as HMAC secrets.
+     * Reject ASN.1 values exceeding the key size limits before parsing.
+     * Otherwise a failed parse alone does not disqualify a binary or base64 secret.
      *
      * @param string $key
      * @return bool
@@ -782,7 +786,7 @@ class XMLSecurityKey
             return true;
         });
         try {
-            if (self::parsesAsPublicKeyOrCertificate($key)) {
+            if (KeyIntegerSize::isExceeded($key) || self::parsesAsPublicKeyOrCertificate($key)) {
                 return true;
             }
 
@@ -1174,6 +1178,33 @@ class XMLSecurityKey
     }
 
     /**
+     * Load an asymmetric key with phpseclib, after checking the size of the
+     * integers it contains. A key that is too large is reported the same way
+     * as any other key phpseclib cannot read.
+     *
+     * @param mixed $key
+     * @param mixed $passphrase
+     * @throws NoKeyLoadedException
+     */
+    private static function loadKeyMaterial(#[\SensitiveParameter] $key, #[\SensitiveParameter] $passphrase = false): AsymmetricKey
+    {
+        if (is_string($key) && KeyIntegerSize::isExceeded($key)) {
+            throw new NoKeyLoadedException('Unable to read key');
+        }
+        return PublicKeyLoader::load($key, $passphrase);
+    }
+
+    /**
+     * The modulus of an RSA key is a product of odd primes, so no signature
+     * can be valid for a key with an even modulus.
+     */
+    private static function hasOddModulus(RSAPublicKey $key): bool
+    {
+        $components = $key->toString('Raw');
+        return is_array($components) && $components['n']->isOdd();
+    }
+
+    /**
      * Whether this key represents an ECDSA signature algorithm.
      *
      * @return bool
@@ -1266,7 +1297,7 @@ class XMLSecurityKey
             case 'symmetric':
                 return $this->encryptSymmetric($data);
             case 'public':
-                $public = $this->configureRSAKey(PublicKeyLoader::load($this->key));
+                $public = $this->configureRSAKey(self::loadKeyMaterial($this->key));
                 if (! $public instanceof RSAPublicKey) {
                     throw new Exception('Expected an RSA public key');
                 }
@@ -1351,9 +1382,9 @@ class XMLSecurityKey
     {
         try {
             if ($this->passphrase !== '') {
-                return PublicKeyLoader::load($this->key, $this->passphrase);
+                return self::loadKeyMaterial($this->key, $this->passphrase);
             }
-            return PublicKeyLoader::load($this->key);
+            return self::loadKeyMaterial($this->key);
         } catch (NoKeyLoadedException $e) {
             throw new NoKeyLoadedException($e->getMessage());
         } catch (\TypeError $e) {
@@ -1539,6 +1570,9 @@ class XMLSecurityKey
                     'Failure Signing Data'
                 );
             case (self::HMAC_SHA1):
+                if ($this->key === '') {
+                    throw new Exception('HMAC key is empty');
+                }
                 if (self::isAsymmetricKeyMaterial($this->key)) {
                     throw new Exception('Asymmetric key material cannot be used as an HMAC key');
                 }
@@ -1556,8 +1590,8 @@ class XMLSecurityKey
      *  0 when the signature does not match, or the key is not a signature key.
      *
      * Throws an Exception when verification cannot be completed, for example
-     * when the key is missing, cannot be loaded, or is of the wrong type for
-     * the algorithm. An Exception is never reported as a return value.
+     * when the key is missing, is an empty HMAC key, cannot be loaded, or is
+     * of the wrong type for the algorithm. An Exception is never reported as a return value.
      *
      * Existing strict checks such as "$obj->verifySignature(...) === 1" keep
      * working for valid and mismatched signatures. A processing error now
@@ -1583,9 +1617,9 @@ class XMLSecurityKey
                 }
                 try {
                     if ($this->isECDSA()) {
-                        $public = $this->configureECKey(PublicKeyLoader::load($this->key));
+                        $public = $this->configureECKey(self::loadKeyMaterial($this->key));
                     } else {
-                        $public = $this->configureRSAKey(PublicKeyLoader::load($this->key));
+                        $public = $this->configureRSAKey(self::loadKeyMaterial($this->key));
                     }
                 } catch (Exception $e) {
                     throw new Exception('Cannot verify signature: ' . $e->getMessage(), 0, $e);
@@ -1619,6 +1653,8 @@ class XMLSecurityKey
                     }
                 } elseif (! $public instanceof RSAPublicKey) {
                     throw new Exception('Cannot verify signature: the key is not an RSA public key');
+                } elseif (! self::hasOddModulus($public)) {
+                    return 0;
                 }
                 try {
                     $result = $public->verify($data, $signature);
@@ -1632,6 +1668,9 @@ class XMLSecurityKey
                  * $key without loadKey() (see loadKey()). */
                 if (! is_string($this->key)) {
                     throw new Exception('Cannot verify signature: no HMAC key has been loaded');
+                }
+                if ($this->key === '') {
+                    throw new Exception('Cannot verify signature: the HMAC key is empty');
                 }
                 if (self::isAsymmetricKeyMaterial($this->key)) {
                     throw new Exception('Asymmetric key material cannot be used as an HMAC key');

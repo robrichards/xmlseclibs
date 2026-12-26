@@ -160,7 +160,7 @@ Earlier versions returned `-1` for the third outcome. The return value is still 
 
 Checks of the form `$objDSig->verify($key) === 1` keep working for valid and mismatched signatures. On a processing error that expression previously evaluated to false. It now throws before the comparison runs. This also affects callers that never checked for `-1`.
 
-Processing errors include a `SignatureValue` that is not valid Base64, a key that has not been loaded or cannot be parsed, a key of the wrong type for the algorithm (for example an EC key used with an RSA algorithm, or private key material where a public key is required), and asymmetric key material used as an HMAC key. A key type that is not a signature key keeps its existing behavior: `verifySignature()` returns `0` and `verify()` throws.
+Processing errors include a `SignatureValue` that is not valid Base64, a key that has not been loaded or cannot be parsed, an empty HMAC key, a key of the wrong type for the algorithm (for example an EC key used with an RSA algorithm, or private key material where a public key is required), and asymmetric key material used as an HMAC key. A key type that is not a signature key keeps its existing behavior: `verifySignature()` returns `0` and `verify()` throws.
 
 If you need every verification failure to become an ordinary rejection, catch the exception at your verification boundary:
 
