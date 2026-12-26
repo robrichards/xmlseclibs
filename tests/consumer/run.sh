@@ -22,18 +22,18 @@ git -C "$root" archive "$ref" | tar -x -C "$work/pkg"
 cat > "$work/consumer/composer.json" <<JSON
 {
   "name": "example/consumer",
-  "repositories": [{ "type": "path", "url": "../pkg", "options": { "symlink": false, "versions": { "robrichards/xmlseclibs": "5.0.0" } } }],
-  "require": { "robrichards/xmlseclibs": "5.0.0" }
+  "repositories": [{ "type": "path", "url": "../pkg", "options": { "symlink": false, "versions": { "robrichards/xmlseclibs": "5.0.x-dev" } } }],
+  "require": { "robrichards/xmlseclibs": "5.0.x-dev" }
 }
 JSON
 cp "$root/tests/consumer/check.php" "$work/consumer/check.php"
 cd "$work/consumer"
 if [ "${CONSUMER_PREFER_LOWEST:-}" = 1 ]; then
-  composer update --no-interaction --quiet --prefer-lowest --prefer-stable
+  composer update --no-interaction --prefer-lowest --prefer-stable
   composer show --no-ansi
   php "$root/tests/consumer/check-lowest.php" "$work/pkg/composer.json" vendor
 else
-  composer install --no-interaction --quiet
+  composer install --no-interaction
 fi
 
 status=0
