@@ -758,8 +758,8 @@ class XMLSecurityKey
      *   (Proc-Type / DEK-Info), OpenSSH private keys, and PuTTY key files are
      *   recognized from their defined headers.
      *
-     * A failed parse is not key material. Arbitrary binary and base64 strings
-     * that are not valid keys remain usable as HMAC secrets.
+     * Reject ASN.1 values exceeding the key size limits before parsing.
+     * Otherwise a failed parse alone does not disqualify a binary or base64 secret.
      *
      * @param string $key
      * @return bool
@@ -786,7 +786,7 @@ class XMLSecurityKey
             return true;
         });
         try {
-            if (self::parsesAsPublicKeyOrCertificate($key)) {
+            if (KeyIntegerSize::isExceeded($key) || self::parsesAsPublicKeyOrCertificate($key)) {
                 return true;
             }
 
