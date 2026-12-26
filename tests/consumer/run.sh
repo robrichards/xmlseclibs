@@ -23,9 +23,7 @@ cat > "$work/consumer/composer.json" <<JSON
 {
   "name": "example/consumer",
   "repositories": [{ "type": "path", "url": "../pkg", "options": { "symlink": false, "versions": { "robrichards/xmlseclibs": "5.0.x-dev" } } }],
-  "require": { "robrichards/xmlseclibs": "5.0.x-dev" },
-  "minimum-stability": "dev",
-  "prefer-stable": true
+  "require": { "robrichards/xmlseclibs": "5.0.x-dev" }
 }
 JSON
 cp "$root/tests/consumer/check.php" "$work/consumer/check.php"
