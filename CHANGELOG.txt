@@ -1,6 +1,6 @@
 xmlseclibs.php
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
-Unreleased
+26, Dec 2026, 3.2.1
 Bug Fixes:
 - Require a non-empty key for HMAC-SHA1. With an unset or empty key,
   XMLSecurityKey::signData() throws an Exception and verifySignature() returns
